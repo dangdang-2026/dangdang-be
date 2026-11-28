@@ -35,7 +35,10 @@ public class ChatController {
             summary = "[ 사용자 | 토큰 O | 당당이에게 물어보기 ]",
             description =
                     """
-                    **Parameters** content(필수, 500자)
+                    **Parameters** content(필수, 500자), clientRequestId(선택, 영문·숫자·-·_ 64자, 질문마다 새로 정한 번호 · UUID 권장)
+                    같은 clientRequestId로 다시 보내면(대기 시간이 지나 다시 보냄 등) AI를 다시 부르지 않고 처음 남긴 question·answer를 그대로 준다 (오늘 횟수 안 셈).
+                    앞 요청이 아직 답을 만드는 중이면 409 CHAT_40901 → 잠시 뒤 같은 번호로 다시 보내거나 대화 목록을 다시 불러온다.
+                    「다시 해 보기」(FAILED 뒤 새로 묻기)는 새 번호로 보낸다. 안 보내면 지금처럼 매번 새로 묻는다. AI 서버 응답은 최대 15초 기다림
                     **Returns** question(보낸 말) · answer(당당이 답). answer.kind로 화면을 고른다:
                     RECORDS(Q-03 기록 카드 records) · QUESTION_DRAFT(Q-04 questionDraft) · INFO(Q-06 출처 sources) · UNKNOWN(병원에 물어보세요)
                     RISK(Q-07 위급 안내 · actions 전화 버튼) · DOSE(약 용량 → 병원) · CONSENT_NEEDED(기록 사용 동의 필요) · FAILED(Q-08 다시 묻기)
@@ -49,7 +52,7 @@ public class ChatController {
     public ResponseEntity<BaseResponse<ChatAskResponse>> ask(
             @AuthenticationPrincipal AuthPrincipal principal, @Valid @RequestBody ChatAskRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(BaseResponse.success(201, "당당이가 답했어요.",
-                chatService.ask(principal.userId(), request.content().strip())));
+                chatService.ask(principal.userId(), request.content().strip(), request.clientRequestId())));
     }
 
     @Operation(summary = "[ 사용자 | 토큰 O | 대화 목록 ]",

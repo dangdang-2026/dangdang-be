@@ -1,6 +1,7 @@
 package com.dangdang.domain.chat.repository;
 
 import com.dangdang.domain.chat.entity.ChatMessage;
+import com.dangdang.domain.chat.enums.ChatRole;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -19,6 +20,9 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
 
     // "내 것만" — 남의 번호면 비어서 나온다
     Optional<ChatMessage> findByIdAndUserId(Long id, Long userId);
+
+    // 같은 질문 번호로 이미 남긴 질문 또는 답 (#174, uq_chat_messages_client_request와 같은 칸)
+    Optional<ChatMessage> findByUserIdAndClientRequestIdAndRole(Long userId, String clientRequestId, ChatRole role);
 
     @Modifying
     @Query("delete from ChatMessage m where m.user.id = :userId")
