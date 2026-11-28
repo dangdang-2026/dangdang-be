@@ -19,6 +19,7 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -32,6 +33,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -44,11 +46,13 @@ class PushSubscriptionFlowTest {
     // 진짜 푸시 서버 대신: 보낸 내용을 적어 두고, 주소별로 정해 둔 대답을 돌려준다
     static class FakeSender implements WebPushSender {
         final List<PushMessage> sent = new ArrayList<>();
+        final List<String> sentTo = new ArrayList<>();   // 어느 기기(endpoint)로 보냈는지 (#173)
         final Map<String, PushSendResult> answers = new HashMap<>();
 
         @Override
         public PushSendResult send(PushSubscription subscription, PushMessage message) {
             sent.add(message);
+            sentTo.add(subscription.getEndpoint());
             return answers.getOrDefault(subscription.getEndpoint(), PushSendResult.SENT);
         }
     }
@@ -86,6 +90,7 @@ class PushSubscriptionFlowTest {
         jdbc.update("DELETE FROM users");
         redis.getConnectionFactory().getConnection().serverCommands().flushDb();
         fakeSender.sent.clear();
+        fakeSender.sentTo.clear();
         fakeSender.answers.clear();
     }
 
@@ -275,5 +280,133 @@ class PushSubscriptionFlowTest {
                         .contentType(MediaType.APPLICATION_JSON).content(body(ENDPOINT, "k")))
                 .andExpect(status().isUnauthorized());
         mvc.perform(post("/api/push-subscriptions/test")).andExpect(status().isUnauthorized());
+    }
+
+    // ---------- 구독을 로그인 세션(refresh 토큰 jti)에 묶기 (#173) ----------
+    // 로그아웃한 기기·로그인이 만료된 기기에는 그 계정 알림이 가지 않게
+    // 같은 스프링 테스트 환경을 쓰려고 이 클래스에 둠 (따로 두면 환경이 하나 더 떠서 CI 메모리가 모자람)
+
+    static final String PHONE = "https://web.push.apple.com/phone";
+    static final String LAPTOP = "https://fcm.googleapis.com/fcm/send/laptop";
+
+    // 로그인 한 번 = 세션 하나 (쿠키 두 개)
+    record Session(Cookie access, Cookie refresh) {
+        Cookie[] both() {
+            return new Cookie[]{access, refresh};
+        }
+    }
+
+    private Session loginSession() throws Exception {
+        MockHttpServletResponse res = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"jisu@x.com\",\"password\":\"abcd1234\"}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse();
+        return new Session(res.getCookie("ACCESS_TOKEN"), res.getCookie("REFRESH_TOKEN"));
+    }
+
+    private ResultActions subscribeWith(Cookie[] cookies, String endpoint) throws Exception {
+        return mvc.perform(post("/api/push-subscriptions").cookie(cookies).contentType(MediaType.APPLICATION_JSON)
+                .content(body(endpoint, "key")));
+    }
+
+    private String jtiOf(String endpoint) {
+        return jdbc.queryForObject("SELECT refresh_jti FROM push_subscriptions WHERE endpoint = ?", String.class, endpoint);
+    }
+
+    private Timestamp revokedAtOf(String endpoint) {
+        return jdbc.queryForObject("SELECT revoked_at FROM push_subscriptions WHERE endpoint = ?", Timestamp.class, endpoint);
+    }
+
+    @Test
+    void 구독은_지금_로그인_세션에_묶이고_refresh_쿠키가_없으면_예전처럼_비어_있다() throws Exception {
+        Session phone = loginSession();
+        subscribeWith(phone.both(), PHONE).andExpect(status().isCreated());
+        assertThat(jtiOf(PHONE)).isNotNull();
+        assertThat(redis.hasKey("refresh:" + jtiOf(PHONE))).isTrue();   // 그 세션의 refresh 토큰 번호
+
+        subscribeWith(new Cookie[]{phone.access()}, LAPTOP).andExpect(status().isCreated());   // refresh 쿠키 없이
+        assertThat(jtiOf(LAPTOP)).isNull();
+    }
+
+    @Test
+    void 로그아웃하면_그_기기_구독만_끊기고_다른_기기에는_계속_간다() throws Exception {
+        Session phone = loginSession();
+        Session laptop = loginSession();
+        subscribeWith(phone.both(), PHONE).andExpect(status().isCreated());
+        subscribeWith(laptop.both(), LAPTOP).andExpect(status().isCreated());
+
+        mvc.perform(post("/api/auth/logout").cookie(phone.both())).andExpect(status().isOk());
+
+        assertThat(revokedAtOf(PHONE)).isNotNull();
+        assertThat(jtiOf(PHONE)).isNull();
+        sendTest(laptop.access()).andExpect(status().isOk()).andExpect(jsonPath("$.data.sentCount").value(1));
+        assertThat(fakeSender.sentTo).containsExactly(LAPTOP);
+    }
+
+    @Test
+    void 토큰을_재발급하면_구독이_새_세션으로_옮겨_가서_계속_간다() throws Exception {
+        Session phone = loginSession();
+        subscribeWith(phone.both(), PHONE).andExpect(status().isCreated());
+        String before = jtiOf(PHONE);
+
+        MockHttpServletResponse res = mvc.perform(post("/api/auth/refresh").cookie(phone.refresh()))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        Session renewed = new Session(res.getCookie("ACCESS_TOKEN"), res.getCookie("REFRESH_TOKEN"));
+
+        assertThat(jtiOf(PHONE)).isNotEqualTo(before);
+        assertThat(redis.hasKey("refresh:" + jtiOf(PHONE))).isTrue();
+        sendTest(renewed.access()).andExpect(status().isOk());
+        assertThat(fakeSender.sentTo).containsExactly(PHONE);
+
+        // 새 세션으로 로그아웃해도 끊긴다
+        mvc.perform(post("/api/auth/logout").cookie(renewed.both())).andExpect(status().isOk());
+        assertThat(revokedAtOf(PHONE)).isNotNull();
+    }
+
+    @Test
+    void 로그인이_만료된_기기에는_안_보내고_세션_없는_예전_구독에는_보낸다() throws Exception {
+        Session phone = loginSession();
+        Session laptop = loginSession();
+        subscribeWith(phone.both(), PHONE).andExpect(status().isCreated());
+        subscribeWith(laptop.both(), LAPTOP).andExpect(status().isCreated());
+        jdbc.update("UPDATE push_subscriptions SET refresh_jti = NULL WHERE endpoint = ?", LAPTOP);   // 칸이 생기기 전 구독
+        redis.delete("refresh:" + jtiOf(PHONE));   // 휴대폰 로그인이 만료됨 (14일)
+
+        sendTest(laptop.access()).andExpect(status().isOk()).andExpect(jsonPath("$.data.sentCount").value(1));
+        assertThat(fakeSender.sentTo).containsExactly(LAPTOP);
+    }
+
+    @Test
+    void 살아_있는_기기가_하나도_없으면_테스트_알림은_보낼_곳이_없다() throws Exception {
+        Session phone = loginSession();
+        subscribeWith(phone.both(), PHONE).andExpect(status().isCreated());
+        redis.delete("refresh:" + jtiOf(PHONE));
+
+        sendTest(phone.access()).andExpect(status().isNotFound()).andExpect(jsonPath("$.errorCode").value("PUSH_40402"));
+        assertThat(fakeSender.sentTo).isEmpty();
+    }
+
+    @Test
+    void 오늘_화면_pushReady도_보낼_때와_같은_기준() throws Exception {
+        Session phone = loginSession();
+        subscribeWith(phone.both(), PHONE).andExpect(status().isCreated());
+        mvc.perform(get("/api/today").cookie(phone.access())).andExpect(jsonPath("$.data.pushReady").value(true));
+
+        redis.delete("refresh:" + jtiOf(PHONE));   // 로그인 만료 → 받을 기기가 없음
+        Session again = loginSession();
+        mvc.perform(get("/api/today").cookie(again.access())).andExpect(jsonPath("$.data.pushReady").value(false));
+    }
+
+    @Test
+    void 같은_기기에서_다시_로그인해_구독하면_새_세션으로_다시_살아난다() throws Exception {
+        Session first = loginSession();
+        subscribeWith(first.both(), PHONE).andExpect(status().isCreated());
+        mvc.perform(post("/api/auth/logout").cookie(first.both())).andExpect(status().isOk());
+
+        Session second = loginSession();
+        subscribeWith(second.both(), PHONE).andExpect(status().isCreated());
+        assertThat(revokedAtOf(PHONE)).isNull();
+        sendTest(second.access()).andExpect(status().isOk());
+        assertThat(fakeSender.sentTo).containsExactly(PHONE);
     }
 }
