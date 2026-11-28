@@ -29,6 +29,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -178,6 +179,17 @@ class PushSessionFlowTest {
 
         sendTest(phone).andExpect(status().isNotFound()).andExpect(jsonPath("$.errorCode").value("PUSH_40402"));
         assertThat(fakeSender.sentTo).isEmpty();
+    }
+
+    @Test
+    void 오늘_화면_pushReady도_보낼_때와_같은_기준() throws Exception {
+        Session phone = login();
+        subscribe(phone.both(), PHONE).andExpect(status().isCreated());
+        mvc.perform(get("/api/today").cookie(phone.access())).andExpect(jsonPath("$.data.pushReady").value(true));
+
+        redis.delete("refresh:" + jtiOf(PHONE));   // 로그인 만료 → 받을 기기가 없음
+        Session again = login();
+        mvc.perform(get("/api/today").cookie(again.access())).andExpect(jsonPath("$.data.pushReady").value(false));
     }
 
     @Test

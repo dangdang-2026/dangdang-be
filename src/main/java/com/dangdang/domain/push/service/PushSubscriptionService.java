@@ -1,5 +1,6 @@
 package com.dangdang.domain.push.service;
 
+import com.dangdang.domain.auth.infra.RefreshTokenStore;
 import com.dangdang.domain.push.dto.request.PushSubscriptionRequest;
 import com.dangdang.domain.push.dto.response.PushSubscriptionResponse;
 import com.dangdang.domain.push.entity.PushSubscription;
@@ -14,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -21,6 +23,7 @@ public class PushSubscriptionService {
 
     private final PushSubscriptionRepository pushSubscriptionRepository;
     private final UserRepository userRepository;
+    private final RefreshTokenStore refreshTokenStore;
     private final Clock clock;
 
     // 같은 endpoint가 또 오면 새 줄 대신 그 줄을 다시 쓴다 (endpoint UNIQUE)
@@ -60,10 +63,19 @@ public class PushSubscriptionService {
         subscription.revoke(clock.instant());
     }
 
-    //PushReady - 살아 있는 구독이 하나라도 있나
+    //PushReady - 알림을 받을 수 있는 구독이 하나라도 있나 (보낼 때와 같은 기준, #173)
     @Transactional(readOnly=true)
     public boolean hasActive(Long userId){
-        return pushSubscriptionRepository.existsByUserIdAndRevokedAtIsNull(userId);
+        return !deliverable(userId).isEmpty();
+    }
+
+    // 지금 보낼 수 있는 구독: 끊지 않았고, 묶인 로그인 세션이 살아 있음 (#173)
+    // 로그인이 만료되거나 로그아웃된 기기(세션이 Redis에 없음)는 뺌. 세션 칸이 비어 있는 예전 구독은 넣음
+    @Transactional(readOnly=true)
+    public List<PushSubscription> deliverable(Long userId) {
+        return pushSubscriptionRepository.findAllByUserIdAndRevokedAtIsNull(userId).stream()
+                .filter(s -> s.getRefreshJti() == null || refreshTokenStore.exists(s.getRefreshJti()))
+                .toList();
     }
 
     // 푸시 서버가 "죽은 구독"이라고 할 때 (404,410)
