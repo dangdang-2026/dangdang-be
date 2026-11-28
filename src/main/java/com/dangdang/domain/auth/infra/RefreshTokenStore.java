@@ -26,6 +26,11 @@ public class RefreshTokenStore {
 
     }
 
+    // 아직 살아 있는 세션인지 (만료·로그아웃·전체 로그아웃이면 false). 푸시를 보낼 기기를 고를 때 씀 (#173)
+    public boolean exists(String jti) {
+        return Boolean.TRUE.equals(redis.hasKey(REFRESH + jti));
+    }
+
     // 지웠으면 true (= 살아 있던 토큰). 한 번 쓰면 끝나게 하려고 확인 + 삭제를 한 번에
     public boolean delete(String jti) {
         return Boolean.TRUE.equals(redis.delete(REFRESH + jti));

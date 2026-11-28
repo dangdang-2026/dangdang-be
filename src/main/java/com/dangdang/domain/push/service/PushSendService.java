@@ -1,5 +1,6 @@
 package com.dangdang.domain.push.service;
 
+import com.dangdang.domain.auth.infra.RefreshTokenStore;
 import com.dangdang.domain.push.dto.response.PushDeliveryResponse;
 import com.dangdang.domain.push.entity.PushSubscription;
 import com.dangdang.domain.push.exception.PushErrorCode;
@@ -23,10 +24,14 @@ public class PushSendService {
     private final PushSubscriptionService pushSubscriptionService;
     private final NotificationPreferenceRepository notificationPreferenceRepository;
     private final WebPushSender webPushSender;
+    private final RefreshTokenStore refreshTokenStore;
 
     // 다음 가이드의 스케줄러도 이 함수를 부른다
     public PushDeliveryResponse sendToUser(Long userId, PushMessage message) {
-        List<PushSubscription> targets = pushSubscriptionRepository.findAllByUserIdAndRevokedAtIsNull(userId);
+        // 로그인이 만료되거나 로그아웃된 기기(세션이 Redis에 없음)에는 안 보냄 (#173). 세션 칸이 비어 있는 예전 구독은 지금처럼 보냄
+        List<PushSubscription> targets = pushSubscriptionRepository.findAllByUserIdAndRevokedAtIsNull(userId).stream()
+                .filter(s -> s.getRefreshJti() == null || refreshTokenStore.exists(s.getRefreshJti()))
+                .toList();
         PushMessage toSend = hidePreview(userId) ? message.masked() : message;
 
         int sent = 0;

@@ -24,19 +24,32 @@ public class PushSubscriptionService {
     private final Clock clock;
 
     // 같은 endpoint가 또 오면 새 줄 대신 그 줄을 다시 쓴다 (endpoint UNIQUE)
+    // refreshJti = 지금 로그인 세션 (요청의 refresh 쿠키, 없으면 null). 구독을 이 세션에 묶음 (#173)
     @Transactional
-    public PushSubscriptionResponse subscribe(Long userId, PushSubscriptionRequest req) {
+    public PushSubscriptionResponse subscribe(Long userId, PushSubscriptionRequest req, String refreshJti) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new CustomException(UserErrorCode.USER_NOT_FOUND));
         PushSubscription subscription = pushSubscriptionRepository.findByEndpoint(req.endpoint())
                 .orElse(null);
         if (subscription == null) {
             subscription = pushSubscriptionRepository.save(PushSubscription.of(user, req.endpoint(),
-                    req.keys().p256dh(), req.keys().auth(), req.userAgent(), clock.instant()));
+                    req.keys().p256dh(), req.keys().auth(), req.userAgent(), refreshJti, clock.instant()));
         } else {
-            subscription.renew(user, req.keys().p256dh(), req.keys().auth(), req.userAgent());
+            subscription.renew(user, req.keys().p256dh(), req.keys().auth(), req.userAgent(), refreshJti);
         }
         return new PushSubscriptionResponse(subscription.getId());
+    }
+
+    // 토큰 재발급: 옛 세션의 구독을 새 세션으로 옮김 (#173)
+    @Transactional
+    public void moveSession(String oldJti, String newJti) {
+        pushSubscriptionRepository.moveSession(oldJti, newJti);
+    }
+
+    // 로그아웃: 그 세션의 구독을 끊음 → 이 기기로 이 계정 알림이 더 안 감 (#173)
+    @Transactional
+    public int revokeSession(String jti) {
+        return pushSubscriptionRepository.revokeSession(jti, clock.instant());
     }
 
     // 사용자가 끊을 때 — 내 것이 아니면 있어도 404

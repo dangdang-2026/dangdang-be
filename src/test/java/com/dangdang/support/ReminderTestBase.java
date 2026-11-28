@@ -77,7 +77,7 @@ public abstract class ReminderTestBase {
     protected Long subscribe(Long userId, String endpoint) {
         User user = userRepository.findById(userId).orElseThrow();
         return pushSubscriptionRepository.save(
-                PushSubscription.of(user, endpoint, "key", "secret", null, Instant.now())).getId();
+                PushSubscription.of(user, endpoint, "key", "secret", null, null, Instant.now())).getId();
     }
 
     protected Long reminderAt(Long userId, Instant scheduledAt) {
