@@ -23,12 +23,14 @@ import com.dangdang.global.ai.AiFeature;
 import com.dangdang.global.ai.AiGuard;
 import com.dangdang.global.exception.CustomException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -48,6 +50,9 @@ public class ChatService {
     static final String RECORDS_TEXT = "요청하신 기록이에요.";
     // AI에 안 보내는 답 — 다음 질문의 history에도 넣지 않는다 (리뷰 #79)
     private static final Set<ChatKind> NOT_FOR_AI = Set.of(ChatKind.RISK, ChatKind.DOSE);
+    // 같은 번호의 질문만 있고 답이 이만큼 지나도 없으면 앞 요청은 끝난 것으로 봄 (#174 리뷰)
+    // AI 응답 최대 15초 + 끌 때 마저 처리 30초보다 넉넉하게. 답 저장이 DB 오류로 실패했거나 서버가 내려간 경우
+    static final Duration ANSWER_GIVE_UP = Duration.ofMinutes(1);
 
     private final ChatMessageRepository chatMessageRepository;
     private final UserRepository userRepository;
@@ -60,7 +65,15 @@ public class ChatService {
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
 
-    public ChatAskResponse ask(Long userId, String content) {
+    // clientRequestId = 앱이 질문마다 정한 번호 (선택, #174). 같은 번호로 이미 물어봤으면 AI를 다시 부르지 않고
+    // 남긴 질문·답을 그대로 돌려준다 (오늘 횟수도 안 셈). 앞 요청이 아직 답을 만드는 중이면 409 CHAT_40901
+    public ChatAskResponse ask(Long userId, String content, String clientRequestId) {
+        if (clientRequestId != null) {
+            Optional<ChatAskResponse> replay = replay(userId, clientRequestId);
+            if (replay.isPresent()) {
+                return replay.get();
+            }
+        }
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new CustomException(UserErrorCode.USER_NOT_FOUND));
         // 1) 위험 신호·약 용량: 국외 이전 동의·상한과 상관없이 바로 정해진 안내 (AI로 안 보낸다)
@@ -68,7 +81,7 @@ public class ChatService {
         //    「피가 비쳐요」를 보내도 응급 안내를 받아야 해서. 이때는 대화 기록에 남기지 않는다 (id 없이 화면에만)
         Optional<RiskSignalRules.Hit> hit = RiskSignalRules.match(content, afterBirth(userId));
         if (hit.isPresent()) {
-            return ruleAnswer(user, userId, content, hit.get());
+            return ruleAnswer(user, userId, content, hit.get(), clientRequestId);
         }
         // 2) 질문·답이 건강 이야기라 건강정보(SENSITIVE) 동의가 있어야 남긴다 — 없으면 403 USER_40302
         //    AI 횟수를 쓰기 전에 먼저 보고, 저장할 때 잠그고 한 번 더 본다 (그사이 철회했을 수 있어서)
@@ -86,8 +99,13 @@ public class ChatService {
         try {
             question = transactionTemplate.execute(status -> {
                 sensitiveConsentGuard.require(userId);
-                return chatMessageRepository.save(ChatMessage.question(user, content, clock.instant()));
+                return chatMessageRepository.save(
+                        ChatMessage.question(user, content, clock.instant()).forRequest(clientRequestId));
             });
+        } catch (DataIntegrityViolationException e) {
+            // 같은 번호의 요청이 거의 동시에 와서 앞 요청이 먼저 질문을 남김 → AI를 안 불렀으니 횟수를 돌려주고 그 결과로
+            aiGuard.fail(call, "DUPLICATE_REQUEST");
+            return replay(userId, clientRequestId).orElseThrow(() -> e);
         } catch (RuntimeException e) {
             aiGuard.fail(call, "NOT_SAVED");   // 2) 뒤에 철회함 → AI를 안 불렀으니 횟수를 돌려준다
             throw e;
@@ -127,7 +145,8 @@ public class ChatService {
     }
 
     // 위험 신호·약 용량 안내. 건강정보 동의가 있으면 질문·답을 남기고, 없으면(또는 저장 직전 철회됐으면) 남기지 않고 화면에만
-    private ChatAskResponse ruleAnswer(User user, Long userId, String content, RiskSignalRules.Hit hit) {
+    private ChatAskResponse ruleAnswer(User user, Long userId, String content, RiskSignalRules.Hit hit,
+                                       String clientRequestId) {
         ChatMessage question = ChatMessage.question(user, content, clock.instant());
         ChatMessage answer = riskAnswer(user, hit, null, null);
         if (!consentService.isGranted(userId, ConsentType.SENSITIVE)) {
@@ -136,8 +155,12 @@ public class ChatService {
         try {
             return transactionTemplate.execute(status -> {
                 sensitiveConsentGuard.require(userId);
-                return pair(chatMessageRepository.save(question), chatMessageRepository.save(answer));
+                return pair(chatMessageRepository.save(question.forRequest(clientRequestId)),
+                        chatMessageRepository.save(answer.forRequest(clientRequestId)));
             });
+        } catch (DataIntegrityViolationException e) {
+            // 같은 번호의 요청이 거의 동시에 와서 앞 요청이 먼저 남김 → 그 결과로 (#174)
+            return replay(userId, clientRequestId).orElseThrow(() -> e);
         } catch (CustomException e) {
             if (e.getErrorCode() != UserErrorCode.SENSITIVE_CONSENT_REQUIRED) {
                 throw e;
@@ -149,11 +172,34 @@ public class ChatService {
 
     // 답 저장 — 건강정보 동의를 잠그고 다시 본다 (AI를 기다리는 사이 철회했으면 403, 답을 남기지 않음)
     // 그사이 질문이 지워졌으면(대화 지우기·철회 뒤 다시 동의) 답만 남지 않게 저장하지 않고 화면에만 돌려준다
+    // 답에도 질문과 같은 번호를 붙여서, 같은 번호로 다시 오면 이 답을 찾음 (#174)
     private ChatMessage saveAnswer(Long userId, ChatMessage question, ChatMessage answer) {
+        answer.forRequest(question.getClientRequestId());
         return transactionTemplate.execute(status -> {
             sensitiveConsentGuard.require(userId);
             return chatMessageRepository.existsById(question.getId()) ? chatMessageRepository.save(answer) : answer;
         });
+    }
+
+    // 같은 번호로 이미 물어본 질문이면 남긴 질문·답 (#174). 질문이 없으면 empty → 새 질문으로 처리
+    // 질문은 있는데 답이 아직 없으면 앞 요청이 AI를 기다리는 중 → 409 (AI를 두 번 부르지 않게)
+    // 1분(ANSWER_GIVE_UP)이 지나도 답이 없으면 답 저장이 끝내 안 된 것 → 409 대신 FAILED(저장 안 함, id 없음)
+    //   앱은 FAILED처럼 「다시 묻기」를 새 번호로 보냄. 이 번호가 계속 409로 막히지 않게 (#174 리뷰)
+    private Optional<ChatAskResponse> replay(Long userId, String clientRequestId) {
+        if (clientRequestId == null) {
+            return Optional.empty();
+        }
+        return chatMessageRepository.findByUserIdAndClientRequestIdAndRole(userId, clientRequestId, ChatRole.USER)
+                .map(question -> pair(question, chatMessageRepository
+                        .findByUserIdAndClientRequestIdAndRole(userId, clientRequestId, ChatRole.ASSISTANT)
+                        .orElseGet(() -> givenUp(question))));
+    }
+
+    private ChatMessage givenUp(ChatMessage question) {
+        if (question.getCreatedAt().plus(ANSWER_GIVE_UP).isAfter(clock.instant())) {
+            throw new CustomException(ChatErrorCode.STILL_ANSWERING);
+        }
+        return answerOf(question.getUser(), ChatKind.FAILED, FAILED_TEXT, null, null, null);
     }
 
     // 5) 종류별로 화면에 그릴 답 만들기 (저장은 saveAnswer). 모르는 종류·빈 답이면 null
