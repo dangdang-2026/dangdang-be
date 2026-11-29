@@ -12,6 +12,7 @@ import com.dangdang.domain.user.repository.UserRepository;
 import com.dangdang.global.exception.CustomException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -44,7 +45,8 @@ public class PushSubscriptionService {
     }
 
     // 토큰 재발급: 옛 세션의 구독을 새 세션으로 옮김 (#173)
-    @Transactional
+    // 따로 커밋함(REQUIRES_NEW): 같은 트랜잭션이면 여기서 난 예외를 부르는 쪽이 잡아도 rollback-only가 남아 재발급 커밋이 실패함
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void moveSession(String oldJti, String newJti) {
         pushSubscriptionRepository.moveSession(oldJti, newJti);
     }

@@ -51,7 +51,8 @@ public class TokenService {
 
     // 재발급: 쓴 Refresh 는 지우고 새로 한 쌍 (한 번 쓰면 끝 = 훔친 토큰을 오래 못 씀)
     // 옛 세션에 묶인 푸시 구독은 새 세션으로 옮김 (#173). 구독을 옮기다 실패해도 재발급은 막지 않음
-    @Transactional
+    // 옮기기는 자기 트랜잭션으로 따로 커밋해서(REQUIRES_NEW) 여기 트랜잭션은 읽기 전용 그대로
+    @Transactional(readOnly = true)
     public TokenResponse reissue(String refreshToken) {
         Claims claims = parseRefresh(refreshToken);
         if (!refreshTokenStore.delete(claims.getId())) {
