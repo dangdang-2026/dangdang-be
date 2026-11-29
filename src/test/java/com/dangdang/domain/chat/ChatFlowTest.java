@@ -319,13 +319,29 @@ class ChatFlowTest extends ReminderTestBase {
     void 같은_번호의_앞_요청이_아직_답을_만드는_중이면_409이고_AI를_부르지_않는다() throws Exception {
         agreeAll(jisu);
         jdbc.update("INSERT INTO chat_messages (user_id, role, kind, content, client_request_id, created_at)"
-                + " VALUES (?, 'USER', 'QUESTION', '아무 말', 'req-1', now())", jisuId);   // 질문만 남고 답은 아직
+                + " VALUES (?, 'USER', 'QUESTION', '아무 말', 'req-1', '2026-11-09T03:59:30Z')", jisuId);   // 30초 전 질문만, 답은 아직
 
         askWith(jisu, "아무 말", "req-1")
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errorCode").value("CHAT_40901"));
         verify(chatClient, never()).ask(anyString(), anyString(), anyBoolean(), any());
         assertThat(messageCount()).isEqualTo(1);
+    }
+
+    @Test
+    void 같은_번호의_질문에_1분이_지나도_답이_없으면_409_대신_FAILED를_준다() throws Exception {
+        agreeAll(jisu);
+        jdbc.update("INSERT INTO chat_messages (user_id, role, kind, content, client_request_id, created_at)"
+                + " VALUES (?, 'USER', 'QUESTION', '아무 말', 'req-1', '2026-11-09T03:58:00Z')", jisuId);   // 2분 전, 답 저장 실패
+
+        askWith(jisu, "아무 말", "req-1")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.question.content").value("아무 말"))
+                .andExpect(jsonPath("$.data.answer.kind").value("FAILED"))
+                .andExpect(jsonPath("$.data.answer.id").value(nullValue()));
+        verify(chatClient, never()).ask(anyString(), anyString(), anyBoolean(), any());   // AI 다시 안 부름
+        assertThat(messageCount()).isEqualTo(1);                                          // 아무것도 더 안 남김
+        assertThat(redis.opsForValue().get("ai:usage:CHAT:" + jisuId + ":2026-11-09")).isNull();   // 횟수 안 셈
     }
 
     @Test

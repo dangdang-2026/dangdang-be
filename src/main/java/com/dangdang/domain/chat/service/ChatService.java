@@ -30,6 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -49,6 +50,9 @@ public class ChatService {
     static final String RECORDS_TEXT = "요청하신 기록이에요.";
     // AI에 안 보내는 답 — 다음 질문의 history에도 넣지 않는다 (리뷰 #79)
     private static final Set<ChatKind> NOT_FOR_AI = Set.of(ChatKind.RISK, ChatKind.DOSE);
+    // 같은 번호의 질문만 있고 답이 이만큼 지나도 없으면 앞 요청은 끝난 것으로 봄 (#174 리뷰)
+    // AI 응답 최대 15초 + 끌 때 마저 처리 30초보다 넉넉하게. 답 저장이 DB 오류로 실패했거나 서버가 내려간 경우
+    static final Duration ANSWER_GIVE_UP = Duration.ofMinutes(1);
 
     private final ChatMessageRepository chatMessageRepository;
     private final UserRepository userRepository;
@@ -179,6 +183,8 @@ public class ChatService {
 
     // 같은 번호로 이미 물어본 질문이면 남긴 질문·답 (#174). 질문이 없으면 empty → 새 질문으로 처리
     // 질문은 있는데 답이 아직 없으면 앞 요청이 AI를 기다리는 중 → 409 (AI를 두 번 부르지 않게)
+    // 1분(ANSWER_GIVE_UP)이 지나도 답이 없으면 답 저장이 끝내 안 된 것 → 409 대신 FAILED(저장 안 함, id 없음)
+    //   앱은 FAILED처럼 「다시 묻기」를 새 번호로 보냄. 이 번호가 계속 409로 막히지 않게 (#174 리뷰)
     private Optional<ChatAskResponse> replay(Long userId, String clientRequestId) {
         if (clientRequestId == null) {
             return Optional.empty();
@@ -186,7 +192,14 @@ public class ChatService {
         return chatMessageRepository.findByUserIdAndClientRequestIdAndRole(userId, clientRequestId, ChatRole.USER)
                 .map(question -> pair(question, chatMessageRepository
                         .findByUserIdAndClientRequestIdAndRole(userId, clientRequestId, ChatRole.ASSISTANT)
-                        .orElseThrow(() -> new CustomException(ChatErrorCode.STILL_ANSWERING))));
+                        .orElseGet(() -> givenUp(question))));
+    }
+
+    private ChatMessage givenUp(ChatMessage question) {
+        if (question.getCreatedAt().plus(ANSWER_GIVE_UP).isAfter(clock.instant())) {
+            throw new CustomException(ChatErrorCode.STILL_ANSWERING);
+        }
+        return answerOf(question.getUser(), ChatKind.FAILED, FAILED_TEXT, null, null, null);
     }
 
     // 5) 종류별로 화면에 그릴 답 만들기 (저장은 saveAnswer). 모르는 종류·빈 답이면 null
