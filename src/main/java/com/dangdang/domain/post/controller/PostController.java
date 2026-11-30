@@ -78,6 +78,7 @@ public class PostController {
                     """
                     **Parameters** postId
                     **Returns** 글 전체. 가려진 글은 visibility=HIDDEN에 hiddenReason만, 없거나 지운 글은 POST_40401
+                    열 때마다 조회수가 1 오른다. 내 글(isMine)은 열어도 오르지 않는다 (글 고치기 화면에서 불러올 때 포함)
                     """)
     @GetMapping("/{postId}")
     public ResponseEntity<BaseResponse<PostDetailResponse>> detail(

@@ -261,6 +261,32 @@ class PostFlowTest {
     }
 
     @Test
+    void 내_글은_열어도_조회수가_오르지_않는다() throws Exception {   // #199 글 고치기 화면도 상세로 불러옴
+        String id = write(jisu, "MIND", "제목");
+        mvc.perform(get(BASE + "/" + id).cookie(jisu))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.isMine").value(true))
+                .andExpect(jsonPath("$.data.viewCount").value(0));
+        mvc.perform(get(BASE + "/" + id).cookie(jisu))
+                .andExpect(jsonPath("$.data.viewCount").value(0));
+        mvc.perform(get(BASE + "/" + id).cookie(mina))
+                .andExpect(jsonPath("$.data.viewCount").value(1));   // 남이 열면 그대로 오름
+        mvc.perform(get(BASE + "/" + id).cookie(jisu))
+                .andExpect(jsonPath("$.data.viewCount").value(1));
+    }
+
+    @Test
+    void 익명으로_쓴_내_글도_열어도_조회수가_오르지_않는다() throws Exception {
+        String id = JsonPath.read(mvc.perform(post(BASE).cookie(jisu).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"category\":\"MIND\",\"title\":\"익명 글\",\"content\":\"내용\",\"isAnonymous\":true}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(), "$.data.id");
+        mvc.perform(get(BASE + "/" + id).cookie(jisu))
+                .andExpect(jsonPath("$.data.isMine").value(true))
+                .andExpect(jsonPath("$.data.viewCount").value(0));
+    }
+
+    @Test
     void 글_번호가_이상하면_400_없으면_404() throws Exception {
         mvc.perform(get(BASE + "/abc").cookie(jisu)).andExpect(status().isBadRequest());
         mvc.perform(get(BASE + "/0").cookie(jisu)).andExpect(status().isBadRequest());
