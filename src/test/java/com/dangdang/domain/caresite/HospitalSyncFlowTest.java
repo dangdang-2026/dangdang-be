@@ -16,6 +16,12 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import org.slf4j.LoggerFactory;
+import org.springframework.web.client.ResourceAccessException;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -183,5 +189,26 @@ class HospitalSyncFlowTest {
         assertThat(result.completed()).isFalse();
         assertThat(calls).isEmpty();   // 심평원도 안 부름
         assertThat(jdbc.queryForObject("SELECT count(*) FROM hospitals", Long.class)).isZero();
+    }
+
+    @Test
+    void 실패_로그에는_요청_주소_대신_예외_종류만_남긴다() {   // be #193 Dozzle에서 로그를 보니 serviceKey가 새면 안 됨
+        // RestClient가 타임아웃·연결 실패로 낼 때 예외 메시지에 serviceKey가 든 요청 주소가 통째로 들어간다
+        pages.put(1, new ResourceAccessException(
+                "I/O error on GET request for \"https://apis.data.go.kr/B551182/x?ServiceKey=SECRET&pageNo=1\""));
+
+        Logger logger = (Logger) LoggerFactory.getLogger(HospitalSyncService.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            hospitalSyncService.syncAll();
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        assertThat(appender.list).isNotEmpty();
+        assertThat(appender.list).anyMatch(e -> e.getFormattedMessage().contains("ResourceAccessException"));
+        assertThat(appender.list).noneMatch(e -> e.getFormattedMessage().contains("SECRET"));   // 키가 로그에 안 남는다
     }
 }
