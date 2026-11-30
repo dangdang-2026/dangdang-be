@@ -143,6 +143,48 @@ class FoodSyncFlowTest {
     }
 
     @Test
+    void 기준량이_비어서_오면_ml을_g로_바꾸지_않고_새_줄만_g로_넣는다() {
+        existing("D901-1", "시험두유", 60);
+        jdbc.update("UPDATE foods SET base_unit = 'ml' WHERE food_code = 'D901-1'");
+        Row blankUnit = new Row("D901-1", "시험두유", "대표", "밥류", 1, null, null, new BigDecimal("200"),
+                new BigDecimal("60"), new BigDecimal("30"), null, new BigDecimal("5"), new BigDecimal("1"), null);
+        Row newBlankUnit = new Row("D901-2", "시험새음식", null, null, 1, null, null, null,
+                null, null, null, null, null, null);
+        pages.put(1, new Page(2, 2, List.of(blankUnit, newBlankUnit)));
+
+        FoodSyncService.Result result = foodSyncService.syncAll();
+
+        assertThat(result.changed()).isEqualTo(1);   // 새 줄만. 기준량만 빈 줄은 바뀐 게 아님
+        assertThat(jdbc.queryForObject("SELECT base_unit FROM foods WHERE food_code = 'D901-1'", String.class))
+                .isEqualTo("ml");
+        assertThat(jdbc.queryForObject("SELECT base_unit FROM foods WHERE food_code = 'D901-2'", String.class))
+                .isEqualTo("g");
+    }
+
+    @Test
+    void 기준량이_실제로_바뀌면_고친다() {
+        existing("D901-1", "시험두유", 60);   // g
+        Row ml = new Row("D901-1", "시험두유", "대표", "밥류", 1, null, "ml", new BigDecimal("200"),
+                new BigDecimal("60"), new BigDecimal("30"), null, new BigDecimal("5"), new BigDecimal("1"), null);
+        pages.put(1, new Page(1, 1, List.of(ml)));
+
+        assertThat(foodSyncService.syncAll().changed()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT base_unit FROM foods WHERE food_code = 'D901-1'", String.class))
+                .isEqualTo("ml");
+    }
+
+    @Test
+    void 실패_로그에는_요청_주소_대신_예외_종류만_남긴다() {
+        // RestClient 예외 메시지에는 serviceKey가 든 주소가 통째로 들어감
+        RuntimeException io = new org.springframework.web.client.ResourceAccessException(
+                "I/O error on GET request for \"https://apis.data.go.kr/x?serviceKey=SECRET&pageNo=1\"");
+        assertThat(FoodSyncService.reason(io)).isEqualTo("ResourceAccessException").doesNotContain("SECRET");
+        // 식약처가 200으로 준 오류는 응답 메시지라 그대로
+        assertThat(FoodSyncService.reason(new IllegalStateException("식약처 정상 응답 아님 - resultCode=11")))
+                .contains("resultCode=11");
+    }
+
+    @Test
     void 목록에서_빠진_음식도_지우지_않는다() {
         existing("D901-9", "시험옛음식", 100);
         pages.put(1, new Page(1, 1, List.of(row("D901-1", "시험밥", "150"))));

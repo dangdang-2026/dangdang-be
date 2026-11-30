@@ -114,9 +114,12 @@ public class MfdsFoodListClient implements FoodListClient {
         return Integer.parseInt(v);
     }
 
-    // "100g" → g, "100ml" → ml
+    // "100g" → g, "100ml" → ml. 비어 있으면 모름(null) → 이미 있는 줄은 우리 값 유지
     private static String baseUnit(String v) {
-        return v != null && v.toLowerCase().endsWith("ml") ? "ml" : "g";
+        if (v == null) {
+            return null;
+        }
+        return v.toLowerCase().endsWith("ml") ? "ml" : "g";
     }
 
     // "1,670.000" "900.000g" → 숫자. 숫자가 아니면 null

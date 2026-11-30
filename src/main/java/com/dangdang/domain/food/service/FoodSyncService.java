@@ -154,7 +154,7 @@ public class FoodSyncService {
             try {
                 return client.fetchPage(page, PAGE_SIZE);
             } catch (RuntimeException e) {
-                log.warn("[FoodSync] {}쪽 {}번째 실패 - {}", page, attempt, e.getMessage());
+                log.warn("[FoodSync] {}쪽 {}번째 실패 - {}", page, attempt, reason(e));
                 if (attempt < TRIES) {
                     sleep(attempt * 1_000L);
                 }
@@ -163,7 +163,13 @@ public class FoodSyncService {
         return null;
     }
 
-    private static void sleep(long millis) {
+    // 연결 실패나 4xx/5xx 예외 메시지에는 serviceKey가 든 요청 주소가 통째로 들어가서 종류만 남긴다
+    // 식약처가 200으로 준 오류(parse의 IllegalStateException)는 응답 메시지라 키가 없어서 그대로 남긴다
+    public static String reason(RuntimeException e) {
+        return e instanceof IllegalStateException ? e.getMessage() : e.getClass().getSimpleName();
+    }
+
+        private static void sleep(long millis) {
         try {
             Thread.sleep(millis);
         } catch (InterruptedException e) {

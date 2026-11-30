@@ -72,6 +72,16 @@ class MfdsFoodListClientTest {
     }
 
     @Test
+    void 기준량이_비어_있으면_g로_정하지_않고_모름으로() {
+        FoodListClient.Page page = parse("""
+                {"header":{"resultCode":"00"},"body":{"totalCount":1,"items":[
+                  {"FOOD_CD":"D401-2","FOOD_NM_KR":"두유","DB_GRP_CM":"D","FOOD_OR_CD":"4","SERVING_SIZE":""}]}}
+                """);
+
+        assertThat(page.rows().getFirst().baseUnit()).isNull();
+    }
+
+    @Test
     void 키_오류나_최대_줄_수_초과는_실패로() {
         assertThatThrownBy(() -> parse("""
                 {"OpenAPI_ServiceResponse":{"cmmMsgHeader":{"errMsg":"SERVICE_KEY_IS_NOT_REGISTERED_ERROR","returnReasonCode":"30"}}}

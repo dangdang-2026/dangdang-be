@@ -24,19 +24,21 @@ public class FoodSyncRepository {
 
     // 값이 하나라도 다를 때만 고친다 (매주 2만 줄을 다시 쓰지 않게, 고친 수를 셀 수 있게)
     // 식약처가 빈 값으로 보낸 칸은 우리 값을 그대로 둔다 (11-30 비교: 분류가 비어서 오는 줄이 22개 있었음)
+    // 기준량(g/ml)도 같다. 빈 값으로 오면 우리 값을 두고, 새로 넣는 줄만 g로 넣는다
+    //   EXCLUDED에는 g로 바꾼 값이 들어가서 받은 그대로의 값을 15, 16번에 한 번 더 넣는다
     // 이름이 바뀐 줄은 이름 벡터를 비운다 → FoodEmbeddingFiller가 새 이름으로 다시 채움
     // search_name은 생성 열이라 이름이 바뀌면 알아서 다시 계산된다
     private static final String UPSERT = """
             INSERT INTO foods (food_code, name, rep_name, category, origin, maker, base_unit, serving_amount,
                                kcal, carb_g, sugar_g, protein_g, fat_g, source_version)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, COALESCE(CAST(? AS VARCHAR), 'g'), ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (food_code) DO UPDATE SET
                 name = EXCLUDED.name,
                 rep_name = COALESCE(EXCLUDED.rep_name, foods.rep_name),
                 category = COALESCE(EXCLUDED.category, foods.category),
                 origin = EXCLUDED.origin,
                 maker = COALESCE(EXCLUDED.maker, foods.maker),
-                base_unit = EXCLUDED.base_unit,
+                base_unit = COALESCE(CAST(? AS VARCHAR), foods.base_unit),
                 serving_amount = COALESCE(EXCLUDED.serving_amount, foods.serving_amount),
                 kcal = COALESCE(EXCLUDED.kcal, foods.kcal),
                 carb_g = COALESCE(EXCLUDED.carb_g, foods.carb_g),
@@ -50,7 +52,7 @@ public class FoodSyncRepository {
                   IS DISTINCT FROM
                   (EXCLUDED.name, COALESCE(EXCLUDED.rep_name, foods.rep_name),
                    COALESCE(EXCLUDED.category, foods.category), EXCLUDED.origin,
-                   COALESCE(EXCLUDED.maker, foods.maker), EXCLUDED.base_unit,
+                   COALESCE(EXCLUDED.maker, foods.maker), COALESCE(CAST(? AS VARCHAR), foods.base_unit),
                    COALESCE(EXCLUDED.serving_amount, foods.serving_amount), COALESCE(EXCLUDED.kcal, foods.kcal),
                    COALESCE(EXCLUDED.carb_g, foods.carb_g), COALESCE(EXCLUDED.sugar_g, foods.sugar_g),
                    COALESCE(EXCLUDED.protein_g, foods.protein_g), COALESCE(EXCLUDED.fat_g, foods.fat_g))
@@ -76,6 +78,8 @@ public class FoodSyncRepository {
             ps.setBigDecimal(12, fit(r.proteinG(), MAX_NUTRIENT));
             ps.setBigDecimal(13, fit(r.fatG(), MAX_NUTRIENT));
             ps.setDate(14, Date.valueOf(r.updatedOn() != null ? r.updatedOn() : fallbackVersion));
+            ps.setString(15, r.baseUnit());
+            ps.setString(16, r.baseUnit());
         });
         return Arrays.stream(counts).flatMapToInt(Arrays::stream).map(c -> c > 0 ? 1 : 0).sum();
     }
