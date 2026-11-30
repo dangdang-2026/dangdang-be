@@ -52,7 +52,11 @@ public class ReminderDispatchService {
             List<Reminder> due = reminderRepository.findDueAfter(
                     ReminderStatus.SCHEDULED, now, afterDue, afterId, BATCH);
             for (Reminder reminder : due) {
-                Instant at = clock.instant();   // 보낸 시각은 건마다 (바퀴가 길어도 sent_at이 실제 시각)
+                Instant at = clock.instant();   // 이 건을 보는 시각 (바퀴가 길어도 sent_at이 실제 시각)
+                if (!at.isBefore(stopAt)) {
+                    return;                     // 이번 바퀴 20초가 다 됨 — 묶음 중간이라도 바로 끊는다.
+                                                // 못 보낸 건 SCHEDULED라 다음 바퀴에 그대로 읽힌다
+                }
                 try {
                     if (!recorder.claimDue(reminder.getId(), now, at.plus(CLAIM_FOR))) {
                         continue;               // 다른 서버가 보내는 중이거나, 그사이 상태가 바뀜
@@ -63,8 +67,8 @@ public class ReminderDispatchService {
                     log.warn("[알림] {} 처리 실패: {}", reminder.getId(), e.getClass().getSimpleName());
                 }
             }
-            if (due.size() < BATCH.max() || !clock.instant().isBefore(stopAt)) {
-                return;                         // 다 보냈거나, 이번 바퀴 시간이 다 됨 → 나머지는 다음 바퀴
+            if (due.size() < BATCH.max()) {
+                return;                         // 밀린 게 더 없다 → 이번 바퀴 끝
             }
             Reminder last = due.getLast();
             afterDue = last.dueAt();

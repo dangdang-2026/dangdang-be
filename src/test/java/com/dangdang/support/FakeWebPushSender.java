@@ -18,6 +18,7 @@ public class FakeWebPushSender implements WebPushSender {
     public final List<PushMessage> sent = new ArrayList<>();
     public final Map<String, PushSendResult> answers = new HashMap<>();
     public final Set<String> explodes = new HashSet<>();
+    public Runnable onSend;   // 보낼 때마다 할 일 (테스트에서 "한 건에 몇 초 걸린다"처럼 시계 옮기기). 없으면 안 함
 
     @Override
     public PushSendResult send(PushSubscription subscription, PushMessage message) {
@@ -25,6 +26,9 @@ public class FakeWebPushSender implements WebPushSender {
             throw new IllegalStateException("일부러 터뜨림");
         }
         sent.add(message);
+        if (onSend != null) {
+            onSend.run();
+        }
         return answers.getOrDefault(subscription.getEndpoint(), PushSendResult.SENT);
     }
 
@@ -32,5 +36,6 @@ public class FakeWebPushSender implements WebPushSender {
         sent.clear();
         answers.clear();
         explodes.clear();
+        onSend = null;
     }
 }

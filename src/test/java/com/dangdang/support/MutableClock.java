@@ -1,6 +1,7 @@
 package com.dangdang.support;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 
@@ -17,6 +18,11 @@ public class MutableClock extends Clock {
 
     public void set(Instant now) {
         this.now = now;
+    }
+
+    // 시간이 흐른 것처럼 앞으로 옮긴다 (예: 발송 한 건에 몇 초 걸린 셈 치기)
+    public void advance(Duration by) {
+        this.now = this.now.plus(by);
     }
 
     @Override
