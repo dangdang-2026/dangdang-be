@@ -74,7 +74,8 @@ public class HiraHospitalSearchClient implements HospitalSearchClient, HospitalL
             String body = client.get().uri(uri, vars).retrieve().body(String.class);
             return parse(body);
         } catch (RestClientException | JacksonException e) {   // 키 오류(403)·시간 초과(504)·이상한 응답 전부
-            log.error("[HIRA] {} 실패 - {}", what, e.getMessage());
+            // RestClient 예외 메시지엔 serviceKey가 든 요청 주소가 통째로 들어가서 종류만 남긴다 (Dozzle 노출 방지 be #193)
+            log.error("[HIRA] {} 실패 - {}", what, e.getClass().getSimpleName());
             throw new CustomException(CareSiteErrorCode.HOSPITAL_SEARCH_UNAVAILABLE);
         }
     }

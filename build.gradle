@@ -53,4 +53,5 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
+	maxHeapSize = '2g'   // @SpringBootTest 통합 테스트가 많아 기본 힙으론 CI에서 OutOfMemoryError — 테스트 JVM 힙을 늘림
 }

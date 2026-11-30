@@ -169,7 +169,8 @@ public class HospitalSyncService {
             try {
                 return client.fetchPage(page, PAGE_SIZE);
             } catch (RuntimeException e) {
-                log.warn("[HospitalSync] {}쪽 {}번째 실패 - {}", page, attempt, e.getMessage());
+                // 예외 메시지엔 serviceKey가 든 요청 주소가 통째로 들어갈 수 있어 종류만 남긴다 (Dozzle 노출 방지 be #193)
+                log.warn("[HospitalSync] {}쪽 {}번째 실패 - {}", page, attempt, e.getClass().getSimpleName());
                 if (attempt < TRIES) {
                     sleep(attempt * 1_000L);
                 }

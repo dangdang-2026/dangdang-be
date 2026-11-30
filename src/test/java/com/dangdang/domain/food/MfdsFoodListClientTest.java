@@ -1,0 +1,93 @@
+package com.dangdang.domain.food;
+
+import com.dangdang.domain.food.infra.FoodListClient;
+import com.dangdang.domain.food.infra.MfdsFoodListClient;
+import com.dangdang.global.config.property.MfdsProperties;
+import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+// 식약처 응답 읽기. 응답은 11-30 실제 호출에서 칸만 줄여 옮긴 것
+class MfdsFoodListClientTest {
+
+    private final MfdsFoodListClient client = new MfdsFoodListClient(new MfdsProperties("k"), JsonMapper.builder().build());
+
+    private FoodListClient.Page parse(String body) {
+        return ReflectionTestUtils.invokeMethod(client, "parse", body);
+    }
+
+    @Test
+    void 음식만_골라_foods_칸으로_바꾼다() {
+        FoodListClient.Page page = parse("""
+                {"header":{"resultCode":"00","resultMsg":"NORMAL SERVICE."},
+                 "body":{"pageNo":1,"totalCount":347330,"numOfRows":3,"items":[
+                  {"FOOD_CD":"D101-004160000-0001","FOOD_NM_KR":"국밥_돼지머리","DB_GRP_CM":"D","FOOD_OR_CD":"1",
+                   "FOOD_CAT1_NM":"밥류","FOOD_REF_NM":"국밥","SERVING_SIZE":"100g","Z10500":"900.000g",
+                   "AMT_NUM1":"137.000","AMT_NUM3":"6.70","AMT_NUM4":"5.16","AMT_NUM6":"15.94","AMT_NUM7":"0.16",
+                   "MAKER_NM":null,"UPDATE_DATE":"2026-10-13"},
+                  {"FOOD_CD":"P101-001000100-F001-002","FOOD_NM_KR":"가공식품","DB_GRP_CM":"P","FOOD_OR_CD":"1"},
+                  {"FOOD_CD":"D102-1","FOOD_NM_KR":"기원 모름","DB_GRP_CM":"D","FOOD_OR_CD":""}
+                 ]}}
+                """);
+
+        assertThat(page.totalCount()).isEqualTo(347330);
+        assertThat(page.received()).isEqualTo(3);
+        assertThat(page.rows()).singleElement().satisfies(r -> {
+            assertThat(r.foodCode()).isEqualTo("D101-004160000-0001");
+            assertThat(r.repName()).isEqualTo("국밥");
+            assertThat(r.category()).isEqualTo("밥류");
+            assertThat(r.origin()).isEqualTo(1);
+            assertThat(r.maker()).isNull();
+            assertThat(r.baseUnit()).isEqualTo("g");
+            assertThat(r.servingAmount()).isEqualByComparingTo("900");
+            assertThat(r.kcal()).isEqualByComparingTo("137");
+            assertThat(r.carbG()).isEqualByComparingTo("15.94");
+            assertThat(r.sugarG()).isEqualByComparingTo("0.16");
+            assertThat(r.proteinG()).isEqualByComparingTo("6.70");
+            assertThat(r.fatG()).isEqualByComparingTo("5.16");
+            assertThat(r.updatedOn()).isEqualTo(LocalDate.of(2026, 10, 13));
+        });
+    }
+
+    @Test
+    void 쉼표_든_숫자와_빈_값과_ml을_읽는다() {
+        FoodListClient.Page page = parse("""
+                {"header":{"resultCode":"00"},"body":{"totalCount":1,"items":[
+                  {"FOOD_CD":"D401-1","FOOD_NM_KR":"우유","DB_GRP_CM":"D","FOOD_OR_CD":"4","SERVING_SIZE":"100ml",
+                   "Z10500":"","AMT_NUM1":"1,670.000","AMT_NUM6":"","UPDATE_DATE":""}]}}
+                """);
+
+        FoodListClient.Row r = page.rows().getFirst();
+        assertThat(r.baseUnit()).isEqualTo("ml");
+        assertThat(r.kcal()).isEqualByComparingTo(new BigDecimal("1670"));
+        assertThat(r.servingAmount()).isNull();
+        assertThat(r.carbG()).isNull();   // 모르는 값은 0이 아니라 null
+        assertThat(r.updatedOn()).isNull();
+    }
+
+    @Test
+    void 기준량이_비어_있으면_g로_정하지_않고_모름으로() {
+        FoodListClient.Page page = parse("""
+                {"header":{"resultCode":"00"},"body":{"totalCount":1,"items":[
+                  {"FOOD_CD":"D401-2","FOOD_NM_KR":"두유","DB_GRP_CM":"D","FOOD_OR_CD":"4","SERVING_SIZE":""}]}}
+                """);
+
+        assertThat(page.rows().getFirst().baseUnit()).isNull();
+    }
+
+    @Test
+    void 키_오류나_최대_줄_수_초과는_실패로() {
+        assertThatThrownBy(() -> parse("""
+                {"OpenAPI_ServiceResponse":{"cmmMsgHeader":{"errMsg":"SERVICE_KEY_IS_NOT_REGISTERED_ERROR","returnReasonCode":"30"}}}
+                """)).hasMessageContaining("SERVICE_KEY_IS_NOT_REGISTERED_ERROR");
+        assertThatThrownBy(() -> parse("""
+                {"header":{"resultCode":"11","resultMsg":"numOfRows maximum is =[500]"},"body":{}}
+                """)).hasMessageContaining("resultCode=11");
+    }
+}
