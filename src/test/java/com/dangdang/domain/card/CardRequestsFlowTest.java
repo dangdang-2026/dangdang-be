@@ -106,6 +106,18 @@ class CardRequestsFlowTest extends ReminderTestBase {
     }
 
     @Test
+    void 첫_장이_이미지면_첫_장이_썸네일() throws Exception {   // #216 PR 리뷰
+        publishedCard(CARD.replace(
+                "{\"eyebrow\":\"측정 시간\",\"title\":\"1장\",\"text\":\"병원에서 정해 준 시간에 잽니다.\",\"source\":\"대한당뇨병학회\"},"
+                        + "{\"title\":\"2장\",\"text\":\"두 번째 장\"}",
+                "{\"title\":\"1장\",\"imageUrl\":\"https://cards.example/cards/a.png\",\"alt\":\"첫 번째 장\"},"
+                        + "{\"title\":\"2장\",\"imageUrl\":\"https://cards.example/cards/b.png\",\"alt\":\"두 번째 장\"}"));
+
+        mvc.perform(get("/api/cards").cookie(jisu))
+                .andExpect(jsonPath("$.data[0].thumbnailUrl").value("https://cards.example/cards/a.png"));
+    }
+
+    @Test
     void 글로만_만든_카드와_내려간_카드는_썸네일이_null() throws Exception {   // #216
         int textOnly = publishedCard(CARD);
         mvc.perform(get("/api/cards").cookie(jisu))
