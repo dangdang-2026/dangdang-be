@@ -93,6 +93,36 @@ class CardRequestsFlowTest extends ReminderTestBase {
     }
 
     @Test
+    void 목록과_저장_목록에_이미지가_있는_첫_장이_썸네일로() throws Exception {   // #216
+        int id = publishedCard(CARD.replace("{\"title\":\"2장\",\"text\":\"두 번째 장\"}",
+                "{\"title\":\"2장\",\"imageUrl\":\"https://cards.example/cards/b.png\",\"alt\":\"두 번째 장\"},"
+                        + "{\"title\":\"3장\",\"imageUrl\":\"https://cards.example/cards/c.png\",\"alt\":\"세 번째 장\"}"));
+        mvc.perform(put("/api/cards/" + id + "/save").cookie(jisu)).andExpect(status().isOk());
+
+        mvc.perform(get("/api/cards").cookie(jisu))
+                .andExpect(jsonPath("$.data[0].thumbnailUrl").value("https://cards.example/cards/b.png"));
+        mvc.perform(get("/api/me/card-saves").cookie(jisu))
+                .andExpect(jsonPath("$.data[0].thumbnailUrl").value("https://cards.example/cards/b.png"));
+    }
+
+    @Test
+    void 글로만_만든_카드와_내려간_카드는_썸네일이_null() throws Exception {   // #216
+        int textOnly = publishedCard(CARD);
+        mvc.perform(get("/api/cards").cookie(jisu))
+                .andExpect(jsonPath("$.data[0].id").value(textOnly))
+                .andExpect(jsonPath("$.data[0].thumbnailUrl").value(org.hamcrest.Matchers.nullValue()));
+
+        int withImage = publishedCard(CARD.replace("{\"title\":\"2장\",\"text\":\"두 번째 장\"}",
+                "{\"title\":\"2장\",\"imageUrl\":\"https://cards.example/cards/b.png\",\"alt\":\"두 번째 장\"}"));
+        mvc.perform(put("/api/cards/" + withImage + "/save").cookie(jisu)).andExpect(status().isOk());
+        mvc.perform(post("/api/admin/cards/" + withImage + "/withdraw").cookie(admin)).andExpect(status().isOk());
+
+        mvc.perform(get("/api/me/card-saves").cookie(jisu))
+                .andExpect(jsonPath("$.data[0].status").value("WITHDRAWN"))
+                .andExpect(jsonPath("$.data[0].thumbnailUrl").value(org.hamcrest.Matchers.nullValue()));
+    }
+
+    @Test
     void 정정은_요약_한_줄과_자세한_내용이_따로() throws Exception {
         int id = publishedCard(CARD);
 
