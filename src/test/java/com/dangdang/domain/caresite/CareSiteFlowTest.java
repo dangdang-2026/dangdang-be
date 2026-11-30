@@ -263,6 +263,31 @@ class CareSiteFlowTest {
                 .andExpect(jsonPath("$.data", hasSize(0)));
     }
 
+    @Test
+    void 목록의_nextVisitAt는_다가오는_진료_중_가장_빠른_것이고_지난일정_미정_일정없는_병원은_null() throws Exception {
+        long withVisits = create(access, "{\"name\":\"다니는병원\",\"department\":\"ENDO\",\"sortOrder\":0}");
+        long undecidedOnly = create(access, "{\"name\":\"날짜미정병원\",\"department\":\"OBGYN\",\"sortOrder\":1}");
+        create(access, "{\"name\":\"일정없는병원\",\"department\":\"ETC\",\"sortOrder\":2}");
+        Long userId = jdbc.queryForObject("SELECT id FROM users WHERE email = 'jisu@x.com'", Long.class);
+
+        Instant now = Instant.now();
+        Instant soon = now.plus(3, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
+        Instant later = now.plus(10, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
+        visitAt(userId, withVisits, now.minus(7, ChronoUnit.DAYS));   // 지난 일정 → 빠짐
+        visitAt(userId, withVisits, later);                           // 다가오지만 더 늦음
+        visitAt(userId, withVisits, soon);                            // 가장 빠른 다가오는 일정
+        visitAt(userId, undecidedOnly, null);                         // 날짜 미정 → 빠짐
+
+        String body = mvc.perform(get("/api/care-sites").cookie(access))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(3)))
+                .andExpect(jsonPath("$.data[1].nextVisitAt").doesNotExist())   // 날짜 미정만 있는 병원
+                .andExpect(jsonPath("$.data[2].nextVisitAt").doesNotExist())   // 일정 없는 병원
+                .andReturn().getResponse().getContentAsString();
+        assertThat(Instant.parse(JsonPath.read(body, "$.data[0].nextVisitAt")))
+                .isEqualTo(soon);   // 지난·더 늦은 일정은 빼고 가장 빠른 다가오는 일정
+    }
+
     // ---------- 수정 ----------
 
     @Test
@@ -276,6 +301,20 @@ class CareSiteFlowTest {
                 .andExpect(jsonPath("$.data.phone").value("02-1"))
                 .andExpect(jsonPath("$.data.address").doesNotExist());   // 등록 때 안 보낸 것과 같은 null
         assertThat(jdbc.queryForObject("SELECT address FROM care_sites WHERE id = ?", String.class, id)).isNull();
+    }
+
+    @Test
+    void 수정_응답에도_nextVisitAt가_담긴다() throws Exception {
+        long id = create(access, site("A산부인과", "OBGYN"));
+        Long userId = jdbc.queryForObject("SELECT id FROM users WHERE email = 'jisu@x.com'", Long.class);
+        Instant soon = Instant.now().plus(5, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
+        visitAt(userId, id, soon);
+
+        String body = mvc.perform(patch("/api/care-sites/" + id).cookie(access)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"A여성병원\"}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(Instant.parse(JsonPath.read(body, "$.data.nextVisitAt"))).isEqualTo(soon);
     }
 
     @Test

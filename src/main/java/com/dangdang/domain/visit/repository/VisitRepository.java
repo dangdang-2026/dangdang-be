@@ -117,6 +117,32 @@ public interface VisitRepository extends JpaRepository<Visit, Long> {
             """)
     List<Instant> findAllVisitAts(@Param("userId") Long userId);
 
+    // 병원 목록 nextVisitAt — 병원별 「다가오는 진료 중 가장 빠른 시각」을 한 번에 (N+1 안 나게)
+    // 내 것 · 살아 있음 · 병원 연결됨 · 날짜 있음 · now 이후(지난 일정 제외). 다가오는 일정이 없는 병원은 줄이 아예 없음(=null로 봄)
+    @Query("""
+            select v.careSiteId as careSiteId, min(v.visitAt) as nextVisitAt
+            from Visit v
+            where v.user.id = :userId
+              and v.deletedAt is null
+              and v.careSiteId is not null
+              and v.visitAt is not null
+              and v.visitAt >= :now
+            group by v.careSiteId
+            """)
+    List<CareSiteNextVisit> findNextVisitAtsByUser(@Param("userId") Long userId, @Param("now") Instant now);
+
+    // 병원 하나의 nextVisitAt (병원 수정 응답용). 다가오는 일정이 없으면 null
+    @Query("""
+            select min(v.visitAt) from Visit v
+            where v.user.id = :userId
+              and v.careSiteId = :careSiteId
+              and v.deletedAt is null
+              and v.visitAt is not null
+              and v.visitAt >= :now
+            """)
+    Instant findNextVisitAt(@Param("userId") Long userId, @Param("careSiteId") Long careSiteId,
+                            @Param("now") Instant now);
+
     // C-20 병원 지우기 — 그 병원의 아직 안 온 일정(visit_at >= now)과 날짜 미정 일정을 지운다 (soft delete)
     // 지난 일정은 메모·리포트 때문에 남긴다. 조건을 UPDATE 안에 두어서, 그사이 다른 병원·지난 날짜로 바뀐 일정은 안 지운다
     // 지운 줄 수를 돌려준다
