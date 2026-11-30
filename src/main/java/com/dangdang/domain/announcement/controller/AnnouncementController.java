@@ -28,6 +28,7 @@ public class AnnouncementController {
             description = """
                     **Parameters** slot(SPLASH 재실행 스플래시 · COMMUNITY 커뮤니티 메인 1칸)
                     **Returns** 당당 소식(NEWS)이 먼저, 그다음 제휴(AD — 화면에 「AD」 표시). 없으면 []
+                    카드를 걸었으면 card{slideCount, sourceCount, checkedOn, series, seriesLabel} (series·seriesLabel은 카드 목록과 같은 값), 아니면 null
                     하루 1번·최대 1.2초 보여 주기는 프론트가 정한다
                     """)
     @GetMapping("/api/announcements")

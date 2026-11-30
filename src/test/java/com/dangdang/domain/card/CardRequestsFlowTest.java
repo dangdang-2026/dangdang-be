@@ -173,7 +173,9 @@ class CardRequestsFlowTest extends ReminderTestBase {
         mvc.perform(get("/api/announcements").param("slot", "COMMUNITY").cookie(jisu))
                 .andExpect(jsonPath("$.data[0].card.slideCount").value(2))
                 .andExpect(jsonPath("$.data[0].card.sourceCount").value(2))
-                .andExpect(jsonPath("$.data[0].card.checkedOn").value("2026-11-09"));
+                .andExpect(jsonPath("$.data[0].card.checkedOn").value("2026-11-09"))
+                .andExpect(jsonPath("$.data[0].card.series").value("GUIDELINE"))            // #199 카드 목록과 같은 값
+                .andExpect(jsonPath("$.data[0].card.seriesLabel").value("지침은 이렇게 말해요"));
         mvc.perform(get("/api/announcements").param("slot", "SPLASH").cookie(jisu))
                 .andExpect(jsonPath("$.data[0].card").value(org.hamcrest.Matchers.nullValue()));
     }
