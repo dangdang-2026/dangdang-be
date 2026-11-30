@@ -3,6 +3,7 @@ package com.dangdang.domain.visit.repository;
 import com.dangdang.domain.visit.entity.VisitNote;
 import com.dangdang.domain.visit.entity.VisitNoteExtract;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
@@ -18,6 +19,25 @@ public interface VisitNoteRepository extends JpaRepository<VisitNote, Long> {
 
     // 이 일정의 살아 있는 메모 전부: 먼저 쓴 순
     List<VisitNote> findAllByVisitIdAndDeletedAtIsNullOrderByCreatedAtAscIdAsc(Long visitId);
+
+    // 내 진료 메모 모아 보기 한 페이지 (GET /api/me/visit-notes). 만든 시각 최신순, 커서보다 과거만
+    // 내 것 · 메모 살아 있음 · 일정 살아 있음만. 병원 이름은 careSiteId로 이어 붙임 (지운 병원이어도 이름은 보여 줌, 안 골랐으면 null)
+    // 첫 페이지는 cursorAt = 아주 먼 미래, cursorId = Long.MAX 로 불러 전부 최신순으로 받음
+    @Query("""
+            select n.id as noteId, v.id as visitId, v.visitAt as visitAt,
+                   c.name as careSiteName, n.content as content, n.createdAt as createdAt
+            from VisitNote n
+            join n.visit v
+            left join CareSite c on c.id = v.careSiteId
+            where v.user.id = :userId
+              and n.deletedAt is null
+              and v.deletedAt is null
+              and (n.createdAt < :cursorAt
+                   or (n.createdAt = :cursorAt and n.id < :cursorId))
+            order by n.createdAt desc, n.id desc
+            """)
+    List<MyVisitNoteRow> findMyNotesPage(@Param("userId") Long userId, @Param("cursorAt") Instant cursorAt,
+                                         @Param("cursorId") Long cursorId, Limit limit);
 
     // 이 일정에 붙은 이 메모 + 삭제 안 된 것만 (다른 일정의 메모 id로는 못 찾음)
     Optional<VisitNote> findByIdAndVisitIdAndDeletedAtIsNull(Long id, Long visitId);

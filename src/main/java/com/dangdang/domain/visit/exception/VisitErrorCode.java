@@ -14,6 +14,8 @@ public enum VisitErrorCode implements BaseErrorCode {
     NOTE_TOO_LONG_FOR_AI("VISIT_40002", "AI 정리는 3000자까지 할 수 있어요. 메모를 나눠서 적어 주세요.", HttpStatus.BAD_REQUEST),
     // 진료용 리포트는 진료 전날까지를 담아서, 진료 날짜가 미정이면 기간을 정할 수 없음
     VISIT_DATE_UNDECIDED("VISIT_40003", "진료 날짜를 먼저 정해 주세요.", HttpStatus.BAD_REQUEST),
+    // 커서 페이지는 cursorAt·cursorId를 둘 다 보내거나 둘 다 안 보내야 함 (혈당 목록과 같은 규칙)
+    INVALID_CURSOR("VISIT_40004", "커서는 cursorAt·cursorId를 같이 보내 주세요.", HttpStatus.BAD_REQUEST),
 
     // AI로 정리하는 동안 다른 곳에서 메모가 바뀜 (옛 메모 기준 결과라 저장하지 않음)
     NOTE_CHANGED("VISIT_40901", "정리하는 동안 메모가 바뀌었어요. 다시 정리해 주세요.", HttpStatus.CONFLICT),

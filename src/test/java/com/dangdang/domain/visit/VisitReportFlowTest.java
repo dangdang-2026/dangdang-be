@@ -504,6 +504,24 @@ class VisitReportFlowTest {
     }
 
     @Test
+    void 리포트_혈당_줄에_수정됨_여부와_처음_값이_담긴다() throws Exception {
+        long edited = reading(access, 150, "FASTING", "FASTING", "2026-10-05T08:00:00+09:00");
+        long untouched = reading(access, 90, "FASTING", "FASTING", "2026-10-06T08:00:00+09:00");
+        // edited 기록을 「처음 128 → 150으로 고침」으로 만든다 (혈당 수정과 같은 칸: original_value · edited_at)
+        jdbc.update("UPDATE readings SET original_value = 128, edited_at = now() WHERE id = ?", edited);
+
+        report(access, visitId)                              // 앞 진료 없음 → 첫 혈당 10-05 ~ 10-13
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.readings", hasSize(2)))
+                .andExpect(jsonPath("$.data.readings[0].readingId").value((int) edited))
+                .andExpect(jsonPath("$.data.readings[0].edited").value(true))
+                .andExpect(jsonPath("$.data.readings[0].originalValue").value(128))
+                .andExpect(jsonPath("$.data.readings[1].readingId").value((int) untouched))
+                .andExpect(jsonPath("$.data.readings[1].edited").value(false))
+                .andExpect(jsonPath("$.data.readings[1].originalValue").value(nullValue()));
+    }
+
+    @Test
     void 임신_주수는_리포트_기간과_겹치는_임신으로_센다() throws Exception {
         createVisit(access, "2026-10-01T09:00:00+09:00");   // 기간 10/1~10/13
         long jisu = userId("jisu@x.com");
