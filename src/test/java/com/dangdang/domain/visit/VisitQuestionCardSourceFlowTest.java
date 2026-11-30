@@ -125,6 +125,34 @@ class VisitQuestionCardSourceFlowTest {
     }
 
     @Test
+    void 같은_카드_같은_내용을_두_번_담으면_새로_안_만들고_200으로_같은_질문() throws Exception {
+        long card = card("PUBLISHED");
+        String json = "{\"content\":\"" + CARD_QUESTION + "\",\"cardId\":" + card + "}";
+
+        String first = add(json).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long firstId = ((Number) JsonPath.read(first, "$.data.questionId")).longValue();
+
+        add(json).andExpect(status().isOk())                   // 두 번째는 200
+                .andExpect(jsonPath("$.data.questionId").value((int) firstId));
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM visit_questions WHERE source = 'CARD' AND deleted_at IS NULL", Long.class))
+                .isEqualTo(1L);
+    }
+
+    @Test
+    void 같은_카드라도_다른_질문이면_따로_담긴다() throws Exception {
+        long card = card("PUBLISHED");
+        jdbc.update("UPDATE content_cards SET questions = jsonb_build_array(?::text, ?::text) WHERE id = ?",
+                CARD_QUESTION, "두 번째 카드 질문이에요?", card);
+
+        add("{\"content\":\"" + CARD_QUESTION + "\",\"cardId\":" + card + "}").andExpect(status().isCreated());
+        add("{\"content\":\"두 번째 카드 질문이에요?\",\"cardId\":" + card + "}").andExpect(status().isCreated());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM visit_questions WHERE deleted_at IS NULL", Long.class))
+                .isEqualTo(2L);
+    }
+
+    @Test
     void 없는_카드나_올라가_있지_않은_카드면_404이고_저장하지_않는다() throws Exception {
         long withdrawn = card("WITHDRAWN");
         long draft = card("DRAFT");

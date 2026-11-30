@@ -2,6 +2,7 @@ package com.dangdang.domain.visit.entity;
 
 import com.dangdang.domain.card.entity.ContentCard;
 import com.dangdang.domain.card.enums.CardStatus;
+import com.dangdang.domain.chat.entity.ChatMessage;
 import com.dangdang.domain.visit.enums.QuestionSource;
 import com.dangdang.global.common.BaseTimeEntity;
 import jakarta.persistence.*;
@@ -41,6 +42,10 @@ public class VisitQuestion extends BaseTimeEntity {
     @JoinColumn(name = "source_card_id")
     private ContentCard sourceCard;          // 카드뉴스에서 담은 질문이면 그 카드 (U-28). 아니면 null
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "chat_message_id")
+    private ChatMessage chatMessage;         // 당당이 「물어볼 말 정리」 답에서 담은 질문이면 그 메시지 (#205). 아니면 null
+
     private Instant deletedAt;               // null = 살아 있음, 값 있음 = 삭제됨
 
     // 사용자가 직접 적은 질문
@@ -54,9 +59,11 @@ public class VisitQuestion extends BaseTimeEntity {
     }
 
     // 당당이 대화(Q-04 물어볼 말 정리)에서 가져온 질문 — 서버가 대화 번호를 확인한 뒤에만 만든다
-    public static VisitQuestion ofChatbot(Visit visit, String content, int sortOrder) {
+    // 출처 메시지(chatMessage)를 남겨서 대화 화면이 「진료 질문에 추가함」을 보여 줄 수 있게 한다 (#205)
+    public static VisitQuestion ofChatbot(Visit visit, String content, int sortOrder, ChatMessage chatMessage) {
         VisitQuestion q = ofUser(visit, content, sortOrder);
         q.source = QuestionSource.CHATBOT;
+        q.chatMessage = chatMessage;
         return q;
     }
 
