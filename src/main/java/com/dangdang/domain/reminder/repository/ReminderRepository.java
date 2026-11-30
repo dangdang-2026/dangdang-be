@@ -89,14 +89,6 @@ public interface ReminderRepository extends JpaRepository<Reminder, Long> {
     // 이 식사로 생긴 알림 중 상태가 목록 안에 있는 것. 먼저 만든 순
     List<Reminder> findByMealIdAndStatusInOrderByIdAsc(Long mealId, Collection<ReminderStatus> statuses);
 
-    //스케줄러용 — 미룬 알림은 미룬 시각 기준으로, 오래된 것부터
-    @Query("""
-            SELECT r FROM Reminder r
-            WHERE r.status = :status AND COALESCE(r.snoozedUntil, r.scheduledAt) <= :now
-            ORDER BY COALESCE(r.snoozedUntil, r.scheduledAt)
-            """)
-    List<Reminder> findDue(ReminderStatus status, Instant now, Limit limit);
-
     // 스케줄러용 (한 바퀴에 여러 번 읽을 때) — 앞에서 읽은 마지막 (보낼 시각, id) 다음부터.
     // 푸시 서버가 잠깐 실패해 SCHEDULED로 남은 알림을 같은 바퀴에서 또 읽지 않는다 (부하 테스트 be #211)
     @Query("""
