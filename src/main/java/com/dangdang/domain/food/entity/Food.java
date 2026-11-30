@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-// foods 테이블 한 줄 = 식약처 음식 하나. 마이그레이션으로만 넣는 공공 데이터라 앱에서는 읽기만 함
+// foods 테이블 한 줄 = 식약처 음식 하나. 처음엔 마이그레이션으로 넣고, 매주 FoodSyncService가 JdbcTemplate으로 고친다. 엔티티로는 읽기만 함
 // 영양값은 기준량(100g 또는 100ml)당 값이고, 모르는 값은 null (0과 구분)
 @Getter
 @Entity
