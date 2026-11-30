@@ -274,6 +274,105 @@ class ChatFlowTest extends ReminderTestBase {
         assertThat(redis.opsForValue().get("ai:usage:CHAT:" + jisuId + ":2026-11-09")).isEqualTo("0");
     }
 
+    // ---------- 같은 질문 두 번 처리 막기 (#174) ----------
+
+    private org.springframework.test.web.servlet.ResultActions askWith(Cookie who, String content, String key)
+            throws Exception {
+        return mvc.perform(post("/api/chat/messages").cookie(who).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"content\":\"" + content + "\",\"clientRequestId\":\"" + key + "\"}"));
+    }
+
+    @Test
+    void 같은_질문_번호로_다시_보내면_AI를_다시_부르지_않고_처음_답을_돌려준다() throws Exception {
+        agreeAll(jisu);
+        given(chatClient.ask(anyString(), anyString(), anyBoolean(), any())).willReturn(reply("UNKNOWN", null));
+
+        String first = askWith(jisu, "아무 말", "req-1").andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String again = askWith(jisu, "아무 말", "req-1").andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(com.jayway.jsonpath.JsonPath.<Integer>read(again, "$.data.question.id"))
+                .isEqualTo(com.jayway.jsonpath.JsonPath.<Integer>read(first, "$.data.question.id"));
+        assertThat(com.jayway.jsonpath.JsonPath.<Integer>read(again, "$.data.answer.id"))
+                .isEqualTo(com.jayway.jsonpath.JsonPath.<Integer>read(first, "$.data.answer.id"));
+        verify(chatClient, times(1)).ask(anyString(), anyString(), anyBoolean(), any());
+        assertThat(messageCount()).isEqualTo(2);                                                  // 질문·답 한 쌍만
+        assertThat(redis.opsForValue().get("ai:usage:CHAT:" + jisuId + ":2026-11-09")).isEqualTo("1");   // 한 번만 셈
+    }
+
+    @Test
+    void 질문_번호가_다르거나_없으면_매번_새로_묻는다() throws Exception {
+        agreeAll(jisu);
+        given(chatClient.ask(anyString(), anyString(), anyBoolean(), any())).willReturn(reply("UNKNOWN", null));
+
+        askWith(jisu, "아무 말", "req-1").andExpect(status().isCreated());
+        askWith(jisu, "아무 말", "req-2").andExpect(status().isCreated());
+        ask(jisu, "아무 말").andExpect(status().isCreated());
+        ask(jisu, "아무 말").andExpect(status().isCreated());
+
+        verify(chatClient, times(4)).ask(anyString(), anyString(), anyBoolean(), any());
+        assertThat(messageCount()).isEqualTo(8);
+    }
+
+    @Test
+    void 같은_번호의_앞_요청이_아직_답을_만드는_중이면_409이고_AI를_부르지_않는다() throws Exception {
+        agreeAll(jisu);
+        jdbc.update("INSERT INTO chat_messages (user_id, role, kind, content, client_request_id, created_at)"
+                + " VALUES (?, 'USER', 'QUESTION', '아무 말', 'req-1', '2026-11-09T03:59:30Z')", jisuId);   // 30초 전 질문만, 답은 아직
+
+        askWith(jisu, "아무 말", "req-1")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("CHAT_40901"));
+        verify(chatClient, never()).ask(anyString(), anyString(), anyBoolean(), any());
+        assertThat(messageCount()).isEqualTo(1);
+    }
+
+    @Test
+    void 같은_번호의_질문에_1분이_지나도_답이_없으면_409_대신_FAILED를_준다() throws Exception {
+        agreeAll(jisu);
+        jdbc.update("INSERT INTO chat_messages (user_id, role, kind, content, client_request_id, created_at)"
+                + " VALUES (?, 'USER', 'QUESTION', '아무 말', 'req-1', '2026-11-09T03:58:00Z')", jisuId);   // 2분 전, 답 저장 실패
+
+        askWith(jisu, "아무 말", "req-1")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.question.content").value("아무 말"))
+                .andExpect(jsonPath("$.data.answer.kind").value("FAILED"))
+                .andExpect(jsonPath("$.data.answer.id").value(nullValue()));
+        verify(chatClient, never()).ask(anyString(), anyString(), anyBoolean(), any());   // AI 다시 안 부름
+        assertThat(messageCount()).isEqualTo(1);                                          // 아무것도 더 안 남김
+        assertThat(redis.opsForValue().get("ai:usage:CHAT:" + jisuId + ":2026-11-09")).isNull();   // 횟수 안 셈
+    }
+
+    @Test
+    void 다른_사람의_같은_질문_번호와는_섞이지_않는다() throws Exception {
+        agreeAll(jisu);
+        agreeAll(minji);
+        given(chatClient.ask(anyString(), anyString(), anyBoolean(), any())).willReturn(reply("UNKNOWN", null));
+
+        askWith(jisu, "지수 질문", "same-key").andExpect(status().isCreated());
+        askWith(minji, "민지 질문", "same-key").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.question.content").value("민지 질문"));
+        verify(chatClient, times(2)).ask(anyString(), anyString(), anyBoolean(), any());
+    }
+
+    @Test
+    void 위험_신호도_같은_번호면_한_번만_남긴다() throws Exception {
+        askWith(jisu, "피가 비쳐요", "req-risk").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.answer.kind").value("RISK"));
+        askWith(jisu, "피가 비쳐요", "req-risk").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.answer.kind").value("RISK"));
+        assertThat(messageCount()).isEqualTo(2);
+    }
+
+    @Test
+    void 질문_번호_형식이_틀리면_400() throws Exception {
+        agreeAll(jisu);
+        askWith(jisu, "아무 말", "한글번호").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("GLOBAL_40001"));
+        verify(chatClient, never()).ask(anyString(), anyString(), anyBoolean(), any());
+    }
+
     @Test
     void 일반_질문만_고르면_국외_이전만_동의하고_기록은_안_쓴다() throws Exception {   // Q-02b
         consent(jisu, "OVERSEAS_TRANSFER", true);

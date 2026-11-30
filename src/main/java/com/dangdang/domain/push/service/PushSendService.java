@@ -5,7 +5,6 @@ import com.dangdang.domain.push.entity.PushSubscription;
 import com.dangdang.domain.push.exception.PushErrorCode;
 import com.dangdang.domain.push.infra.PushMessage;
 import com.dangdang.domain.push.infra.WebPushSender;
-import com.dangdang.domain.push.repository.PushSubscriptionRepository;
 import com.dangdang.domain.user.entity.NotificationPreference;
 import com.dangdang.domain.user.repository.NotificationPreferenceRepository;
 import com.dangdang.global.exception.CustomException;
@@ -19,14 +18,14 @@ import java.util.List;
 @RequiredArgsConstructor
 public class PushSendService {
 
-    private final PushSubscriptionRepository pushSubscriptionRepository;
     private final PushSubscriptionService pushSubscriptionService;
     private final NotificationPreferenceRepository notificationPreferenceRepository;
     private final WebPushSender webPushSender;
 
     // 다음 가이드의 스케줄러도 이 함수를 부른다
     public PushDeliveryResponse sendToUser(Long userId, PushMessage message) {
-        List<PushSubscription> targets = pushSubscriptionRepository.findAllByUserIdAndRevokedAtIsNull(userId);
+        // 로그인이 만료되거나 로그아웃된 기기에는 안 보냄 (#173, 오늘 화면 pushReady와 같은 기준)
+        List<PushSubscription> targets = pushSubscriptionService.deliverable(userId);
         PushMessage toSend = hidePreview(userId) ? message.masked() : message;
 
         int sent = 0;

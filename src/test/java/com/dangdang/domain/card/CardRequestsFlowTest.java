@@ -93,6 +93,48 @@ class CardRequestsFlowTest extends ReminderTestBase {
     }
 
     @Test
+    void 목록과_저장_목록에_이미지가_있는_첫_장이_썸네일로() throws Exception {   // #216
+        int id = publishedCard(CARD.replace("{\"title\":\"2장\",\"text\":\"두 번째 장\"}",
+                "{\"title\":\"2장\",\"imageUrl\":\"https://cards.example/cards/b.png\",\"alt\":\"두 번째 장\"},"
+                        + "{\"title\":\"3장\",\"imageUrl\":\"https://cards.example/cards/c.png\",\"alt\":\"세 번째 장\"}"));
+        mvc.perform(put("/api/cards/" + id + "/save").cookie(jisu)).andExpect(status().isOk());
+
+        mvc.perform(get("/api/cards").cookie(jisu))
+                .andExpect(jsonPath("$.data[0].thumbnailUrl").value("https://cards.example/cards/b.png"));
+        mvc.perform(get("/api/me/card-saves").cookie(jisu))
+                .andExpect(jsonPath("$.data[0].thumbnailUrl").value("https://cards.example/cards/b.png"));
+    }
+
+    @Test
+    void 첫_장이_이미지면_첫_장이_썸네일() throws Exception {   // #216 PR 리뷰
+        publishedCard(CARD.replace(
+                "{\"eyebrow\":\"측정 시간\",\"title\":\"1장\",\"text\":\"병원에서 정해 준 시간에 잽니다.\",\"source\":\"대한당뇨병학회\"},"
+                        + "{\"title\":\"2장\",\"text\":\"두 번째 장\"}",
+                "{\"title\":\"1장\",\"imageUrl\":\"https://cards.example/cards/a.png\",\"alt\":\"첫 번째 장\"},"
+                        + "{\"title\":\"2장\",\"imageUrl\":\"https://cards.example/cards/b.png\",\"alt\":\"두 번째 장\"}"));
+
+        mvc.perform(get("/api/cards").cookie(jisu))
+                .andExpect(jsonPath("$.data[0].thumbnailUrl").value("https://cards.example/cards/a.png"));
+    }
+
+    @Test
+    void 글로만_만든_카드와_내려간_카드는_썸네일이_null() throws Exception {   // #216
+        int textOnly = publishedCard(CARD);
+        mvc.perform(get("/api/cards").cookie(jisu))
+                .andExpect(jsonPath("$.data[0].id").value(textOnly))
+                .andExpect(jsonPath("$.data[0].thumbnailUrl").value(org.hamcrest.Matchers.nullValue()));
+
+        int withImage = publishedCard(CARD.replace("{\"title\":\"2장\",\"text\":\"두 번째 장\"}",
+                "{\"title\":\"2장\",\"imageUrl\":\"https://cards.example/cards/b.png\",\"alt\":\"두 번째 장\"}"));
+        mvc.perform(put("/api/cards/" + withImage + "/save").cookie(jisu)).andExpect(status().isOk());
+        mvc.perform(post("/api/admin/cards/" + withImage + "/withdraw").cookie(admin)).andExpect(status().isOk());
+
+        mvc.perform(get("/api/me/card-saves").cookie(jisu))
+                .andExpect(jsonPath("$.data[0].status").value("WITHDRAWN"))
+                .andExpect(jsonPath("$.data[0].thumbnailUrl").value(org.hamcrest.Matchers.nullValue()));
+    }
+
+    @Test
     void 정정은_요약_한_줄과_자세한_내용이_따로() throws Exception {
         int id = publishedCard(CARD);
 
@@ -173,7 +215,9 @@ class CardRequestsFlowTest extends ReminderTestBase {
         mvc.perform(get("/api/announcements").param("slot", "COMMUNITY").cookie(jisu))
                 .andExpect(jsonPath("$.data[0].card.slideCount").value(2))
                 .andExpect(jsonPath("$.data[0].card.sourceCount").value(2))
-                .andExpect(jsonPath("$.data[0].card.checkedOn").value("2026-11-09"));
+                .andExpect(jsonPath("$.data[0].card.checkedOn").value("2026-11-09"))
+                .andExpect(jsonPath("$.data[0].card.series").value("GUIDELINE"))            // #199 카드 목록과 같은 값
+                .andExpect(jsonPath("$.data[0].card.seriesLabel").value("지침은 이렇게 말해요"));
         mvc.perform(get("/api/announcements").param("slot", "SPLASH").cookie(jisu))
                 .andExpect(jsonPath("$.data[0].card").value(org.hamcrest.Matchers.nullValue()));
     }

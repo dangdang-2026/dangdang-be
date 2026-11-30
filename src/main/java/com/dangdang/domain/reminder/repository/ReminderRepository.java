@@ -89,13 +89,16 @@ public interface ReminderRepository extends JpaRepository<Reminder, Long> {
     // 이 식사로 생긴 알림 중 상태가 목록 안에 있는 것. 먼저 만든 순
     List<Reminder> findByMealIdAndStatusInOrderByIdAsc(Long mealId, Collection<ReminderStatus> statuses);
 
-    //스케줄러용 — 미룬 알림은 미룬 시각 기준으로, 오래된 것부터
+    // 스케줄러용 (한 바퀴에 여러 번 읽을 때) — 앞에서 읽은 마지막 (보낼 시각, id) 다음부터.
+    // 푸시 서버가 잠깐 실패해 SCHEDULED로 남은 알림을 같은 바퀴에서 또 읽지 않는다 (부하 테스트 be #211)
     @Query("""
             SELECT r FROM Reminder r
             WHERE r.status = :status AND COALESCE(r.snoozedUntil, r.scheduledAt) <= :now
-            ORDER BY COALESCE(r.snoozedUntil, r.scheduledAt)
+              AND (COALESCE(r.snoozedUntil, r.scheduledAt) > :afterDue
+                   OR (COALESCE(r.snoozedUntil, r.scheduledAt) = :afterDue AND r.id > :afterId))
+            ORDER BY COALESCE(r.snoozedUntil, r.scheduledAt), r.id
             """)
-    List<Reminder> findDue(ReminderStatus status, Instant now, Limit limit);
+    List<Reminder> findDueAfter(ReminderStatus status, Instant now, Instant afterDue, Long afterId, Limit limit);
 
     // 10분 뒤 한 번 더 보낼 후보 — 설정을 끈 사람과 직접 미룬 알림, 지운 식사의 알림은 뺀다
     // (식사를 지우면 안 보낸 알림만 취소돼서, 이미 보낸 알림은 SENT로 남아 지운 식사에 「잴 시간이에요」가 다시 가므로)

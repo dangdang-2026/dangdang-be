@@ -38,24 +38,30 @@ public class PushSubscription {
 
     private Instant revokedAt;               // null이면 살아 있는 구독
 
+    // 이 구독을 저장한 로그인 세션 (refresh 토큰 jti, #173). 로그아웃하면 끊고, 세션이 끝난 기기에는 안 보냄
+    // null = 칸이 생기기 전 구독이거나 refresh 쿠키 없이 저장됨 → 지금처럼 보냄
+    private String refreshJti;
+
     public static PushSubscription of(User user, String endpoint, String p256dh, String authSecret,
-                                      String userAgent, Instant now) {
+                                      String userAgent, String refreshJti, Instant now) {
         PushSubscription s = new PushSubscription();
         s.user = user;
         s.endpoint = endpoint;
         s.p256dh = p256dh;
         s.authSecret = authSecret;
         s.userAgent = userAgent;
+        s.refreshJti = refreshJti;
         s.createdAt = now;
         return s;
     }
 
-    // 같은 기기가 다시 구독할 때 — 지금 로그인한 사람으로 바꾸고 다시 살린다
-    public void renew(User user, String p256dh, String authSecret, String userAgent) {
+    // 같은 기기가 다시 구독할 때 — 지금 로그인한 사람·세션으로 바꾸고 다시 살린다
+    public void renew(User user, String p256dh, String authSecret, String userAgent, String refreshJti) {
         this.user = user;
         this.p256dh = p256dh;
         this.authSecret = authSecret;
         this.userAgent = userAgent;
+        this.refreshJti = refreshJti;
         this.revokedAt = null;
     }
 

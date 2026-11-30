@@ -72,7 +72,7 @@ class VapidWebPushSenderTest {
 
     private static PushSubscription subscription() throws Exception {
         String auth = encode(new byte[16]);
-        return PushSubscription.of(null, ENDPOINT, publicKeyOf(newKeyPair()), auth, null, Instant.now());
+        return PushSubscription.of(null, ENDPOINT, publicKeyOf(newKeyPair()), auth, null, null, Instant.now());
     }
 
     private void pushServerAnswers(int status) throws Exception {
@@ -103,7 +103,7 @@ class VapidWebPushSenderTest {
 
     @Test
     void 키가_망가져_있어도_예외를_던지지_않고_FAILED() {
-        PushSubscription broken = PushSubscription.of(null, ENDPOINT, "not-a-key", "x", null, Instant.now());
+        PushSubscription broken = PushSubscription.of(null, ENDPOINT, "not-a-key", "x", null, null, Instant.now());
         assertThat(sender.send(broken, MESSAGE)).isEqualTo(PushSendResult.FAILED);
     }
 

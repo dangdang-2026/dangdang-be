@@ -28,7 +28,7 @@ public class CardController {
     private final CardService cardService;
 
     @Operation(summary = "[ 사용자 | 토큰 O | 카드뉴스 목록 ]",
-            description = "**Parameters** series(선택: BEFORE_VISIT·GUIDELINE·POSTPARTUM·MIND) **Returns** 최신순, seriesLabel · sourceCount · slideCount · saved. 내려간 카드는 빠짐")
+            description = "**Parameters** series(선택: BEFORE_VISIT·GUIDELINE·POSTPARTUM·MIND) **Returns** 최신순, seriesLabel · sourceCount · slideCount · thumbnailUrl(이미지 있는 첫 장, 없으면 null) · saved. 내려간 카드는 빠짐")
     @GetMapping("/api/cards")
     public ResponseEntity<BaseResponse<List<CardSummaryResponse>>> list(
             @AuthenticationPrincipal AuthPrincipal principal, @RequestParam(required = false) String series) {
@@ -75,7 +75,7 @@ public class CardController {
         return ResponseEntity.ok(BaseResponse.success(200, "공감을 취소했습니다.", null));
     }
 
-    @Operation(summary = "[ 사용자 | 토큰 O | 저장한 카드 (U-27 · U-27b) ]", description = "최근에 저장한 순. 내려간 카드도 status WITHDRAWN으로 남음. 없으면 []")
+    @Operation(summary = "[ 사용자 | 토큰 O | 저장한 카드 (U-27 · U-27b) ]", description = "최근에 저장한 순. 내려간 카드도 status WITHDRAWN으로 남음 (thumbnailUrl은 null). 없으면 []")
     @GetMapping("/api/me/card-saves")
     public ResponseEntity<BaseResponse<List<CardSummaryResponse>>> mySaves(@AuthenticationPrincipal AuthPrincipal principal) {
         return ResponseEntity.ok(BaseResponse.success(200, "저장한 카드 조회에 성공했습니다.",

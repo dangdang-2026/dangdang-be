@@ -51,6 +51,10 @@ public class ChatMessage {
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
 
+    // 앱이 질문마다 정한 번호 (#174). 질문 줄과 그 답 줄에 같이 남김. 같은 번호로 다시 오면 남긴 답을 돌려줌
+    @Column(length = 64)
+    private String clientRequestId;
+
     public static ChatMessage question(User user, String content, Instant now) {
         return of(user, ChatRole.USER, ChatKind.QUESTION, content, null, null, null, now);
     }
@@ -76,5 +80,11 @@ public class ChatMessage {
 
     public void rate(boolean helpful) {
         this.helpful = helpful;
+    }
+
+    // 저장하기 전에 앱이 보낸 질문 번호를 붙임 (null이면 그대로) — 같은 번호의 질문·답을 다시 찾을 때 씀 (#174)
+    public ChatMessage forRequest(String clientRequestId) {
+        this.clientRequestId = clientRequestId;
+        return this;
     }
 }
