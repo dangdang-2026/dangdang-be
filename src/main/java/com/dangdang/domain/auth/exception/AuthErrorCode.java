@@ -20,6 +20,7 @@ public enum AuthErrorCode implements BaseErrorCode {
     EMAIL_CODE_TOO_MANY_TRIES("AUTH_40010", "5번 틀렸어요. 인증번호를 다시 받아 주세요.", HttpStatus.BAD_REQUEST),
     KAKAO_PENDING_EXPIRED("AUTH_40011", "카카오 확인 시간이 지났어요. 카카오 로그인을 다시 해 주세요.", HttpStatus.BAD_REQUEST),
     KAKAO_EMAIL_REQUIRED("AUTH_40012", "카카오계정 이메일 인증을 마친 뒤 다시 가입해 주세요.", HttpStatus.BAD_REQUEST),
+    RESET_LINK_USED("AUTH_40013", "이미 비밀번호를 바꾼 링크예요. 새 비밀번호로 로그인해 주세요.", HttpStatus.BAD_REQUEST),
     LOGIN_REQUIRED("AUTH_40101", "로그인이 필요해요.", HttpStatus.UNAUTHORIZED),
     ACCESS_TOKEN_EXPIRED("AUTH_40102", "로그인이 만료됐어요.", HttpStatus.UNAUTHORIZED),
     INVALID_TOKEN("AUTH_40103", "로그인 정보가 올바르지 않아요. 다시 로그인해 주세요.", HttpStatus.UNAUTHORIZED),

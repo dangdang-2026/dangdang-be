@@ -25,6 +25,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -181,6 +182,63 @@ class PasswordResetFlowTest {
         confirm("made-up-token", "newpass123")
                 .andExpect(jsonPath("$.errorCode").value("AUTH_40008"))
                 .andExpect(jsonPath("$.message").value("이 링크는 더 이상 쓸 수 없어요. 링크는 30분 동안 한 번만 쓸 수 있어요."));
+    }
+
+    // --- 링크 확인 (#202) ---
+
+    private ResultActions verify(String token) throws Exception {
+        return mvc.perform(get("/api/auth/password/reset/verify").param("token", token));
+    }
+
+    @Test
+    void 쓸_수_있는_링크면_가린_이메일과_끝나는_때를_주고_확인해도_링크는_그대로() throws Exception {
+        request("jisu@x.com");
+        String token = tokenOf("jisu@x.com");
+        Instant before = Instant.now();
+
+        String res = verify(token)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.valid").value(true))
+                .andExpect(jsonPath("$.data.email").value("ji***@x.com"))
+                .andReturn().getResponse().getContentAsString();
+        Instant expiresAt = Instant.parse(com.jayway.jsonpath.JsonPath.read(res, "$.data.expiresAt"));
+        assertThat(expiresAt).isBetween(before.plusSeconds(29 * 60), Instant.now().plusSeconds(30 * 60));
+
+        verify(token).andExpect(status().isOk());              // 두 번 확인해도 됨
+        confirm(token, "newpass123").andExpect(status().isOk());   // 확인한 링크로 그대로 바꿈
+    }
+
+    @Test
+    void 이미_쓴_링크는_사용됨_코드() throws Exception {
+        request("jisu@x.com");
+        String token = tokenOf("jisu@x.com");
+        confirm(token, "newpass123").andExpect(status().isOk());
+
+        verify(token)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("AUTH_40013"));
+    }
+
+    @Test
+    void 시간이_지난_링크와_새_링크로_바뀐_예전_링크는_만료_코드() throws Exception {
+        request("jisu@x.com");
+        String old = tokenOf("jisu@x.com");
+        redis.delete("pwreset:wait:jisu@x.com");   // 60초 대기는 이 테스트에서 안 봄
+        request("jisu@x.com");
+        verify(old).andExpect(jsonPath("$.errorCode").value("AUTH_40008"));   // 새 링크를 받아 무효
+
+        String token = tokenOf("jisu@x.com");
+        redis.keys("pwreset:token*").forEach(redis::delete);   // 30분이 지나 Redis가 지운 것과 같게
+        verify(token)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("AUTH_40008"));
+    }
+
+    @Test
+    void 없는_토큰은_만료_코드() throws Exception {
+        verify("made-up-token")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("AUTH_40008"));
     }
 
     @Test

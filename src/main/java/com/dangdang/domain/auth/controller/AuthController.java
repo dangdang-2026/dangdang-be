@@ -20,6 +20,7 @@ import com.dangdang.domain.auth.dto.request.KakaoSignupRequest;
 import com.dangdang.domain.auth.dto.response.KakaoLoginResponse;
 import com.dangdang.domain.auth.dto.request.PasswordResetConfirmRequest;
 import com.dangdang.domain.auth.dto.request.PasswordResetMailRequest;
+import com.dangdang.domain.auth.dto.response.PasswordResetVerifyResponse;
 import com.dangdang.domain.auth.service.PasswordResetService;
 import com.dangdang.global.common.BaseResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -27,9 +28,11 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @Tag(name="Auth", description = "회원가입·로그인 API")
@@ -178,6 +181,20 @@ public class AuthController {
             @Valid @RequestBody PasswordResetMailRequest request) {
         passwordResetService.sendLink(request.email());
         return ResponseEntity.ok(BaseResponse.success(200, "가입된 이메일이면 재설정 링크를 보냈어요.", null));
+    }
+
+    @Operation(
+            summary = "[ 사용자 | 토큰 X | 비밀번호 재설정 링크 확인 ]",
+            description =
+                    """
+                    **Parameters** token(메일 링크의 ?token= 값)
+                    **Returns** 쓸 수 있으면 valid(true) · email(가린 형태, ji***@x.com) · expiresAt(보낸 뒤 30분)
+                    이미 비밀번호를 바꾼 링크면 AUTH_40013, 30분 지남·새 링크를 받아 무효·없는 토큰이면 AUTH_40008
+                    확인만 하고 링크는 쓰지 않아서 그대로 /password/reset/confirm 에 보내면 된다
+                    """)
+    @GetMapping("/password/reset/verify")
+    public ResponseEntity<BaseResponse<PasswordResetVerifyResponse>> verifyResetLink(@RequestParam String token) {
+        return ResponseEntity.ok(BaseResponse.success(200, "쓸 수 있는 링크예요.", passwordResetService.verify(token)));
     }
 
     @Operation(
