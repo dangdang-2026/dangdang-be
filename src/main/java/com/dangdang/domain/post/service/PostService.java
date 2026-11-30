@@ -152,8 +152,16 @@ public class PostService {
         if (post.isHidden()) {
             return PostDetailResponse.hidden(post);
         }
+        // 내 글은 열어도 조회수를 올리지 않음 (#199) — 글 고치기 화면도 이 API로 원래 글을 불러와서, 고칠 때마다 오르던 것 포함
+        if (isAuthor(post, myProfileId)) {
+            return toDetail(post, myProfileId, post.getViewCount());
+        }
         postRepository.increaseViewCount(postId);
         return toDetail(post, myProfileId, post.getViewCount() + 1);
+    }
+
+    private static boolean isAuthor(Post post, Long myProfileId) {
+        return myProfileId != null && post.getProfile() != null && myProfileId.equals(post.getProfile().getId());
     }
 
     @Transactional
