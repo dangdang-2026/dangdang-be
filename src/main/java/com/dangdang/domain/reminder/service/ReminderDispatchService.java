@@ -10,15 +10,23 @@ import com.dangdang.domain.reminder.enums.ReminderStatus;
 import com.dangdang.domain.reminder.repository.ReminderRepository;
 import com.dangdang.domain.user.entity.NotificationPreference;
 import com.dangdang.domain.user.repository.NotificationPreferenceRepository;
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 // @Transactional을 일부러 안 붙임 — 푸시 서버를 기다리는 동안 DB 연결을 붙잡지 않게
 @Slf4j
@@ -41,8 +49,27 @@ public class ReminderDispatchService {
     private final MeasurementPause measurementPause;
     private final Clock clock;
 
+    // 발송은 고정 크기 풀로 병렬 (운영 webpush는 건마다 FCM·Apple을 기다려서 순차로는 한 바퀴에 몇십 개뿐 — be #218).
+    // DB 커넥션 풀(기본 10)보다 작게 둬서 커넥션이 마르지 않게 한다. 1이면 사실상 순차
+    @Value("${reminder.dispatch.threads:8}")
+    private int sendThreads;
+    private ExecutorService dispatchPool;
+
+    @PostConstruct
+    void initPool() {
+        dispatchPool = Executors.newFixedThreadPool(sendThreads);
+    }
+
+    @PreDestroy
+    void shutdownPool() {
+        if (dispatchPool != null) {
+            dispatchPool.shutdown();
+        }
+    }
+
     // 100개씩 끊어 읽되, 밀린 알림이 남아 있으면 같은 바퀴에서 이어서 보낸다 (부하 테스트 be #211:
-    // 1000명이 같은 시각이면 100개씩 30초마다라서 마지막 사람이 약 5분 늦었다)
+    // 1000명이 같은 시각이면 100개씩 30초마다라서 마지막 사람이 약 5분 늦었다).
+    // 한 배치 안은 풀로 병렬 발송하고 배치 끝에서 모아 기다린다 (be #218)
     public void dispatchDue() {
         Instant now = clock.instant();      // 「이 시각까지 보낼 것」 기준 — 바퀴 안에서는 그대로
         Instant stopAt = now.plus(ROUND_LIMIT);
@@ -51,29 +78,55 @@ public class ReminderDispatchService {
         while (true) {
             List<Reminder> due = reminderRepository.findDueAfter(
                     ReminderStatus.SCHEDULED, now, afterDue, afterId, BATCH);
-            for (Reminder reminder : due) {
-                Instant at = clock.instant();   // 이 건을 보는 시각 (바퀴가 길어도 sent_at이 실제 시각)
-                if (!at.isBefore(stopAt)) {
-                    return;                     // 이번 바퀴 20초가 다 됨 — 묶음 중간이라도 바로 끊는다.
-                                                // 못 보낸 건 SCHEDULED라 다음 바퀴에 그대로 읽힌다
-                }
-                try {
-                    if (!recorder.claimDue(reminder.getId(), now, at.plus(CLAIM_FOR))) {
-                        continue;               // 다른 서버가 보내는 중이거나, 그사이 상태가 바뀜
-                    }
-                    dispatch(reminder, at);
-                } catch (Exception e) {
-                    // 한 사람 것이 실패해도 다음 사람 알림은 계속 보낸다
-                    log.warn("[알림] {} 처리 실패: {}", reminder.getId(), e.getClass().getSimpleName());
-                }
+            if (due.isEmpty() || !clock.instant().isBefore(stopAt)) {
+                return;                         // 밀린 게 없거나 이번 바퀴 20초가 다 됨
             }
-            if (due.size() < BATCH.max()) {
-                return;                         // 밀린 게 더 없다 → 이번 바퀴 끝
+            List<Future<?>> futures = new ArrayList<>(due.size());
+            for (Reminder reminder : due) {
+                futures.add(dispatchPool.submit(() -> processOne(reminder, now, stopAt)));
+            }
+            if (!awaitAll(futures)) {
+                return;                         // 스케줄러 스레드가 인터럽트되면 이번 바퀴를 접는다
+            }
+            if (due.size() < BATCH.max() || !clock.instant().isBefore(stopAt)) {
+                return;                         // 다 보냈거나, 20초가 다 됨 → 나머지는 다음 바퀴
             }
             Reminder last = due.getLast();
             afterDue = last.dueAt();
             afterId = last.getId();
         }
+    }
+
+    // 알림 한 건 보내기 (풀 스레드에서 돈다). 자기 예외는 자기가 삼켜 다른 사람 발송을 막지 않는다
+    private void processOne(Reminder reminder, Instant now, Instant stopAt) {
+        Instant at = clock.instant();           // 이 건을 보는 시각 (바퀴가 길어도 sent_at이 실제 시각)
+        if (!at.isBefore(stopAt)) {
+            return;                             // 20초가 다 됨 — 못 보낸 건 SCHEDULED라 다음 바퀴에 그대로 읽힌다
+        }
+        try {
+            if (!recorder.claimDue(reminder.getId(), now, at.plus(CLAIM_FOR))) {
+                return;                         // 다른 서버가 보내는 중이거나, 그사이 상태가 바뀜
+            }
+            dispatch(reminder, at);
+        } catch (Exception e) {
+            log.warn("[알림] {} 처리 실패: {}", reminder.getId(), e.getClass().getSimpleName());
+        }
+    }
+
+    // 이 배치의 발송이 다 끝날 때까지 기다린다. 스케줄러 스레드가 끊기면 false
+    private boolean awaitAll(List<Future<?>> futures) {
+        for (Future<?> future : futures) {
+            try {
+                future.get();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            } catch (ExecutionException e) {
+                // processOne이 자기 예외를 이미 삼키므로 사실상 안 온다
+                log.warn("[알림] 발송 작업 실패: {}", e.getCause() == null ? e.getClass().getSimpleName() : e.getCause().getClass().getSimpleName());
+            }
+        }
+        return true;
     }
 
     public void renotifyDue() {
