@@ -427,6 +427,16 @@ class PostFlowTest {
     }
 
     @Test
+    void 전화번호가_든_글을_올리면_PRIVACY로_자동_신고된다() throws Exception {
+        // AI가 못 찾아도(빈 목록) 서버가 전화번호를 로컬로 잡아 PHONE으로 기억 → 올리면 약·용량과 똑같이 검토함에 (#226)
+        precheck("질문", "연락처 010-1234-5678 남겨요", List.of());
+        String postId = writeDespite("질문", "연락처 010-1234-5678 남겨요", null);
+
+        assertThat(systemReports(postId)).containsExactly(
+                "PRIVACY|올리기 전 안내를 보고도 올림 (자동: PHONE)");
+    }
+
+    @Test
     void 확인에서_걸린_종류를_보고도_올리면_바로_보이고_자동_신고로_처리함에_들어간다() throws Exception {
         precheck("", DOSE_CONTENT);                                            // 제목을 적기 전에 확인해도
         String postId = writeDespite("질문", "  인슐린 4단위   늘렸는데 괜찮을까요 ",   // 앞뒤·겹친 공백은 같은 본문
