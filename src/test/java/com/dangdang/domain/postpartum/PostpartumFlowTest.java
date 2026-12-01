@@ -573,6 +573,8 @@ class PostpartumFlowTest extends ReminderTestBase {
         postJson(jisu, "/api/readings", "{\"value\":92,\"measuredAt\":\"2026-11-01T07:00:00+09:00\",\"readingType\":\"FASTING\"}");
         postJson(jisu, "/api/readings", "{\"value\":120,\"measuredAt\":\"2026-11-02T13:00:00+09:00\",\"readingType\":\"POST_MEAL\"}");
         deliver(jisu, "2026-11-08");
+        // 출산 뒤 측정 알림을 일부러 다시 켜 둬도 졸업이 다시 끈다 (졸업 자체의 부수 효과를 검증 — 출산 때 꺼진 값이 아님)
+        patchJson(jisu, "/api/me/notification-preferences", "{\"measurementEnabled\":true}").andExpect(status().isOk());
 
         mvc.perform(post("/api/me/graduation").cookie(jisu))
                 .andExpect(status().isOk())
