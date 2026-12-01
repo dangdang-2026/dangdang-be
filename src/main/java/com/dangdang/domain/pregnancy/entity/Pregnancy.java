@@ -142,10 +142,4 @@ public class Pregnancy {
         this.updatedAt = now;
     }
 
-    // 임신 중 관리 졸업 (E-12) — 이 줄은 끝난 임신이 된다
-    public void graduate(Instant now) {
-        this.state = PregnancyState.ENDED;
-        this.postpartumAskOn = null;
-        this.updatedAt = now;
-    }
 }

@@ -173,12 +173,13 @@ class PostpartumFlowTest extends ReminderTestBase {
 
         deliver(jisu, "2026-11-08");
         mvc.perform(post("/api/me/graduation").cookie(jisu)).andExpect(status().isOk());
+        // 졸업해도 산후(POSTPARTUM) 유지 → 멈추기·다시 켜기는 「산후에선 안 됨」 WRONG_STATE (#228, 예전 ENDED일 때의 40902 아님)
         patchJson(jisu, "/api/me/measurement-pause", "{\"paused\":true}")
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.errorCode").value("PREGNANCY_40902"));
+                .andExpect(jsonPath("$.errorCode").value("PREGNANCY_40901"));
         patchJson(jisu, "/api/me/measurement-pause", "{\"paused\":false}")
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.errorCode").value("PREGNANCY_40902"));
+                .andExpect(jsonPath("$.errorCode").value("PREGNANCY_40901"));
     }
 
     @Test
@@ -568,7 +569,7 @@ class PostpartumFlowTest extends ReminderTestBase {
     // ── 졸업 (E-12) ──
 
     @Test
-    void 졸업하면_지킨_측정_수와_끝난_임신() throws Exception {
+    void 졸업하면_지킨_측정_수를_돌려주고_산후_유지하며_측정_알림은_멈춘다() throws Exception {
         postJson(jisu, "/api/readings", "{\"value\":92,\"measuredAt\":\"2026-11-01T07:00:00+09:00\",\"readingType\":\"FASTING\"}");
         postJson(jisu, "/api/readings", "{\"value\":120,\"measuredAt\":\"2026-11-02T13:00:00+09:00\",\"readingType\":\"POST_MEAL\"}");
         deliver(jisu, "2026-11-08");
@@ -577,16 +578,28 @@ class PostpartumFlowTest extends ReminderTestBase {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.keptMeasurements").value(2))
                 .andExpect(jsonPath("$.data.weeksTogether").value(1));
-        assertThat(pregnancyState()).isEqualTo("ENDED");
-        mvc.perform(get("/api/me").cookie(jisu)).andExpect(jsonPath("$.data.pregnancyState").value(nullValue()));
+        // 졸업해도 ENDED로 끝나지 않고 산후 관리 모드(POSTPARTUM) 유지 (#228)
+        assertThat(pregnancyState()).isEqualTo("POSTPARTUM");
+        mvc.perform(get("/api/me").cookie(jisu)).andExpect(jsonPath("$.data.pregnancyState").value("POSTPARTUM"));
+        // 측정 알림 설정은 꺼짐(기본 멈춤) → 마이페이지에서 다시 켤 수 있음
+        assertThat(jdbc.queryForObject("SELECT measurement_enabled FROM notification_preferences WHERE user_id = ?",
+                Boolean.class, jisuId)).isFalse();
 
-        patchJson(jisu, "/api/me/delivery-date", "{\"deliveryDate\":\"2026-11-08\"}")
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.errorCode").value("PREGNANCY_40902"));
-
-        Long reminder = reminderAt(jisuId, NOW);                 // 졸업한 사람에겐 측정 알림이 안 간다
+        Long reminder = reminderAt(jisuId, NOW);                 // 측정 알림 설정이 꺼져 있어 안 간다
         scheduler.run();
         assertThat(statusOf(reminder)).isEqualTo("SKIPPED");
+    }
+
+    @Test
+    void 산후에서_측정_알림을_다시_켜면_발송된다() throws Exception {
+        deliver(jisu, "2026-11-08");
+        mvc.perform(post("/api/me/graduation").cookie(jisu)).andExpect(status().isOk());
+        // 산후 관리 모드에서 마이페이지로 측정 알림을 다시 켜면 실제로 발송된다 (#228)
+        patchJson(jisu, "/api/me/notification-preferences", "{\"measurementEnabled\":true}").andExpect(status().isOk());
+
+        Long reminder = reminderAt(jisuId, NOW);
+        scheduler.run();
+        assertThat(statusOf(reminder)).isEqualTo("SENT");
     }
 
     @Test

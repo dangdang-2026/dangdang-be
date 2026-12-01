@@ -31,7 +31,7 @@ public class PostpartumController {
             description = """
                     **Parameters** hospitalized(true 입원 · false 퇴원)
                     **Returns** state, deliveryDate, pausedReminders(취소한 예정 측정 알림 수)
-                    입원하면 측정 알림이 멈춘다(기록은 그대로). 다른 상황(PAUSED)·산후에는 409 PREGNANCY_40901 · 졸업 뒤 409 PREGNANCY_40902
+                    입원하면 측정 알림이 멈춘다(기록은 그대로). 다른 상황(PAUSED)·산후에는 409 PREGNANCY_40901
                     """)
     @PatchMapping("/api/me/hospitalization")
     public ResponseEntity<BaseResponse<PregnancyStateResponse>> hospitalization(
@@ -46,7 +46,7 @@ public class PostpartumController {
                     **Returns** state(PAUSED · PREGNANT), deliveryDate, pausedReminders(취소한 예정 측정 알림 수, 다시 켜기는 0)
                     무슨 상황인지는 묻지 않고 측정 알림만 멈춘다(기록은 그대로). 임신 중·입원 중에 멈출 수 있고, 두 번 눌러도 PAUSED.
                     임신 정보가 없으면 새로 만들고 멈춘다. 다시 켜면 PREGNANT (측정 알림은 다음 예약부터, 취소된 알림은 안 살아남)
-                    산후에 멈추기 · 멈춘 상태가 아닌데 다시 켜기 409 PREGNANCY_40901 · 졸업 뒤 409 PREGNANCY_40902 · 건강정보 동의 없음 403
+                    산후에 멈추기 · 멈춘 상태가 아닌데 다시 켜기 409 PREGNANCY_40901 · 건강정보 동의 없음 403
                     """)
     @PatchMapping("/api/me/measurement-pause")
     public ResponseEntity<BaseResponse<PregnancyStateResponse>> measurementPause(
@@ -59,7 +59,7 @@ public class PostpartumController {
             description = """
                     **Parameters** deliveryDate(오늘까지)
                     **Returns** state=POSTPARTUM, deliveryDate, pausedReminders
-                    측정 알림이 멈춘다. 입원 중·다른 상황(PAUSED)에서도 된다. 오늘 뒤 날짜 400 PREGNANCY_40001 · 진단일보다 앞 400 PREGNANCY_40005(같은 날은 됨) · 이미 졸업 409 PREGNANCY_40902
+                    측정 알림 설정이 꺼진다(산후엔 마이페이지에서 다시 켜면 발송). 입원 중·다른 상황(PAUSED)에서도 된다. 오늘 뒤 날짜 400 PREGNANCY_40001 · 진단일보다 앞 400 PREGNANCY_40005(같은 날은 됨)
                     """)
     @PatchMapping("/api/me/delivery-date")
     public ResponseEntity<BaseResponse<PregnancyStateResponse>> deliver(
@@ -100,8 +100,9 @@ public class PostpartumController {
                 postpartumService.home(principal.userId())));
     }
 
-    @Operation(summary = "[ 사용자 | 토큰 O | 임신 중 관리 졸업 ]",
-            description = "**Returns** keptMeasurements(기록 수 — 지우지 않은 혈당), weeksTogether(가입한 날부터 주, 최소 1), daysTogether(가입한 한국 날짜 = 1일째). 평가·연속 축하 없음. 산후가 아니면 409 PREGNANCY_40901")
+    @Operation(summary = "[ 사용자 | 토큰 O | 임신 중 관리 졸업 → 산후 관리 모드 ]",
+            description = "**Returns** keptMeasurements(기록 수 — 지우지 않은 혈당), weeksTogether(가입한 날부터 주, 최소 1), daysTogether(가입한 한국 날짜 = 1일째). 평가·연속 축하 없음. "
+                    + "졸업해도 끝내지 않고 산후 관리 모드(POSTPARTUM)를 유지한다. 측정 알림 설정은 꺼지고, 산후에 마이페이지에서 다시 켜면 발송된다. 산후가 아니면 409 PREGNANCY_40901")
     @PostMapping("/api/me/graduation")
     public ResponseEntity<BaseResponse<GraduationResponse>> graduate(@AuthenticationPrincipal AuthPrincipal principal) {
         return ResponseEntity.ok(BaseResponse.success(200, "임신 중 관리를 마쳤어요.",
