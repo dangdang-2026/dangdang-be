@@ -31,7 +31,7 @@ public class CareSiteController {
             description =
                     """
                     **Parameters** name(필수, 50자), department(OBGYN/ENDO/NUTRITION/ETC, 필수), hiraCode(선택, 심평원 검색으로 고른 경우), address(선택, 200자), phone(선택, 20자), roleNote(선택, 30자), primary(선택, 기본 false), sortOrder(선택, 0 이상, 기본 맨 뒤)
-                    **Returns** 저장된 병원. primary=true면 원래 대표 병원은 자동으로 풀림. 입력이 잘못되면 GLOBAL_40001
+                    **Returns** 저장된 병원 (nextVisitAt은 아직 일정이 없어 null). primary=true면 원래 대표 병원은 자동으로 풀림. 입력이 잘못되면 GLOBAL_40001
                     """)
     @PostMapping
     public ResponseEntity<BaseResponse<CareSiteResponse>> create(
@@ -46,7 +46,8 @@ public class CareSiteController {
             description =
                     """
                     **Parameters** 없음
-                    **Returns** 내 병원 전부. 대표 병원 먼저 → sortOrder 작은 순 → 먼저 등록한 순. 없으면 []
+                    **Returns** 내 병원 전부. 대표 병원 먼저 → sortOrder 작은 순 → 먼저 등록한 순. 없으면 [].
+                    각 병원의 nextVisitAt = 그 병원의 다가오는 진료 중 가장 빠른 시각(읽기 전용, visits에서 계산). 날짜 미정·지난 일정·지운 일정은 빼며, 다가오는 일정이 없으면 null
                     """)
     @GetMapping
     public ResponseEntity<BaseResponse<List<CareSiteResponse>>> list(
@@ -77,7 +78,7 @@ public class CareSiteController {
             description =
                     """
                     **Parameters** careSiteId + 바꿀 칸만: name, department, hiraCode, address, phone, roleNote(비우려면 ""), primary(true=대표로 지정, false=대표 해제), sortOrder
-                    **Returns** 수정된 병원. primary=true면 원래 대표 병원은 자동으로 풀림.
+                    **Returns** 수정된 병원 (nextVisitAt 포함). primary=true면 원래 대표 병원은 자동으로 풀림.
                     바꿀 값이 없으면 CARE_SITE_40001, 없거나 삭제됐거나 남의 병원이면 CARE_SITE_40401
                     """)
     @PatchMapping("/{careSiteId}")

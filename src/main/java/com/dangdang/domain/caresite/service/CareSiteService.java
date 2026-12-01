@@ -14,6 +14,7 @@ import com.dangdang.domain.user.entity.User;
 import com.dangdang.domain.user.exception.UserErrorCode;
 import com.dangdang.domain.user.repository.UserRepository;
 import com.dangdang.domain.user.service.SensitiveConsentGuard;
+import com.dangdang.domain.visit.repository.CareSiteNextVisit;
 import com.dangdang.domain.visit.repository.VisitNoteRepository;
 import com.dangdang.domain.visit.repository.VisitQuestionRepository;
 import com.dangdang.domain.visit.repository.VisitRepository;
@@ -28,6 +29,8 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -74,9 +77,14 @@ public class CareSiteService {
 
     // 목록: 대표 병원 먼저 → 정렬 순서 → 먼저 등록한 순
     public List<CareSiteResponse> list(Long userId) {
-        return careSiteRepository.findAllByUserIdAndDeletedAtIsNullOrderByPrimaryDescSortOrderAscIdAsc(userId)
+        List<CareSite> careSites =
+                careSiteRepository.findAllByUserIdAndDeletedAtIsNullOrderByPrimaryDescSortOrderAscIdAsc(userId);
+        // 병원별 다음 진료 시각을 한 번에 묶어서 가져옴 (병원마다 따로 묻지 않게)
+        Map<Long, Instant> nextVisitByCareSite = visitRepository.findNextVisitAtsByUser(userId, clock.instant())
                 .stream()
-                .map(CareSiteResponse::from)
+                .collect(Collectors.toMap(CareSiteNextVisit::getCareSiteId, CareSiteNextVisit::getNextVisitAt));
+        return careSites.stream()
+                .map(c -> CareSiteResponse.from(c, nextVisitByCareSite.get(c.getId())))
                 .toList();
     }
 
@@ -103,7 +111,8 @@ public class CareSiteService {
         }
         // 변경 감지로 트랜잭션 끝날 때 반영되지만, 응답에 새 updatedAt을 담고 대표 충돌도 여기서 잡으려고 먼저 DB에 씀
         flushPrimary();
-        return CareSiteResponse.from(careSite);
+        Instant nextVisitAt = visitRepository.findNextVisitAt(userId, careSiteId, clock.instant());
+        return CareSiteResponse.from(careSite, nextVisitAt);
     }
 
     // 삭제 (soft delete). 이미 지운 병원을 또 지우면 findMine에서 404
