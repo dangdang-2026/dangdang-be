@@ -148,6 +148,8 @@ class VisitNoteFlowTest {
         long first = addNote(access, visitA, "첫 메모");
         long second = addNote(access, visitA, "둘째 메모");
         long third = addNote(access, visitId, "날짜·병원 없는 메모");   // visitId = {}로 만든 일정 (미정·병원 없음)
+        // 첫 메모에만 AI 정리 결과가 있는 상태 (목록의 'AI 정리' 배지 검증용)
+        jdbc.update("UPDATE visit_notes SET ai_extract = CAST(? AS jsonb) WHERE id = ?", "{\"summary\":\"정리\"}", first);
 
         // 지운 일정의 메모는 빠짐
         long toDelete = createVisit(access);
@@ -167,10 +169,12 @@ class VisitNoteFlowTest {
                 .andExpect(jsonPath("$.data.items[0].visitId").value((int) visitId))
                 .andExpect(jsonPath("$.data.items[0].visitDate").doesNotExist())      // 날짜 미정
                 .andExpect(jsonPath("$.data.items[0].careSiteName").doesNotExist())   // 병원 안 고름
+                .andExpect(jsonPath("$.data.items[0].aiExtract").value(false))        // 정리 안 함
                 .andExpect(jsonPath("$.data.items[2].content").value("첫 메모"))
                 .andExpect(jsonPath("$.data.items[2].visitId").value((int) visitA))
                 .andExpect(jsonPath("$.data.items[2].visitDate").value("2026-03-10"))
                 .andExpect(jsonPath("$.data.items[2].careSiteName").value("A병원"))
+                .andExpect(jsonPath("$.data.items[2].aiExtract").value(true))         // 첫 메모만 AI 정리 있음
                 .andReturn().getResponse().getContentAsString();
         // 지운 일정·남의 메모는 안 들어옴
         assertThat(body).doesNotContain("지워질 일정 메모").doesNotContain("남의 메모");
