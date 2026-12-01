@@ -93,6 +93,92 @@ class VisitQuestionFlowTest {
     }
 
     @Test
+    void 같은_당당이_메시지_같은_내용을_두_번_담으면_200으로_같은_질문이고_chatMessageId가_남는다() throws Exception {
+        long draft = chatDraft("jisu@x.com", "QUESTION_DRAFT");
+        String json = "{\"content\":\"저녁 식사를 바꿔야 할까요?\",\"chatMessageId\":" + draft + "}";
+
+        String first = add(access, visitId, json)
+                .andExpect(status().isCreated())              // 처음 담으면 201
+                .andExpect(jsonPath("$.data.source").value("CHATBOT"))
+                .andExpect(jsonPath("$.data.chatMessageId").value((int) draft))   // 출처 메시지가 남음
+                .andReturn().getResponse().getContentAsString();
+        long firstId = ((Number) JsonPath.read(first, "$.data.questionId")).longValue();
+
+        add(access, visitId, json)
+                .andExpect(status().isOk())                   // 두 번째는 새로 안 만들고 200
+                .andExpect(jsonPath("$.data.questionId").value((int) firstId));
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM visit_questions WHERE source = 'CHATBOT' AND deleted_at IS NULL", Long.class))
+                .isEqualTo(1L);
+    }
+
+    @Test
+    void 같은_메시지라도_다른_줄이면_따로_담긴다() throws Exception {
+        long draft = chatDraft("jisu@x.com", "QUESTION_DRAFT");
+        add(access, visitId, "{\"content\":\"저녁 식사를 바꿔야 할까요?\",\"chatMessageId\":" + draft + "}")
+                .andExpect(status().isCreated());
+        add(access, visitId, "{\"content\":\"식후 2시간에도 재야 하나요?\",\"chatMessageId\":" + draft + "}")
+                .andExpect(status().isCreated());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM visit_questions WHERE deleted_at IS NULL", Long.class))
+                .isEqualTo(2L);
+    }
+
+    @Test
+    void 직접_적은_같은_질문은_중복으로_막지_않는다() throws Exception {
+        add(access, visitId, "{\"content\":\"같은 질문\"}").andExpect(status().isCreated());
+        add(access, visitId, "{\"content\":\"같은 질문\"}").andExpect(status().isCreated());   // USER는 두 번 다 201
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM visit_questions WHERE deleted_at IS NULL", Long.class))
+                .isEqualTo(2L);
+    }
+
+    @Test
+    void 담았다_지우면_같은_질문을_다시_담을_수_있다() throws Exception {
+        long draft = chatDraft("jisu@x.com", "QUESTION_DRAFT");
+        String json = "{\"content\":\"저녁 식사를 바꿔야 할까요?\",\"chatMessageId\":" + draft + "}";
+        long id = addAndGetId(json);                                  // 201
+        remove(access, visitId, id).andExpect(status().isOk());       // 지움
+        add(access, visitId, json).andExpect(status().isCreated());   // 지운 건 안 세므로 다시 201
+    }
+
+    @Test
+    void 같은_질문을_동시에_두_번_담아도_하나만_남고_둘_다_같은_질문() throws Exception {
+        long draft = chatDraft("jisu@x.com", "QUESTION_DRAFT");
+        String json = "{\"content\":\"저녁 식사를 바꿔야 할까요?\",\"chatMessageId\":" + draft + "}";
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        Callable<Long> addOnce = () -> {
+            start.await();
+            String body = add(access, visitId, json).andReturn().getResponse().getContentAsString();
+            return ((Number) JsonPath.read(body, "$.data.questionId")).longValue();
+        };
+        Future<Long> a = pool.submit(addOnce);
+        Future<Long> b = pool.submit(addOnce);
+        start.countDown();
+        long id1 = a.get(10, TimeUnit.SECONDS);
+        long id2 = b.get(10, TimeUnit.SECONDS);
+        pool.shutdown();
+
+        assertThat(id1).isEqualTo(id2);   // 레이스여도 유니크 인덱스가 막고 먼저 저장된 질문을 돌려줌
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM visit_questions WHERE deleted_at IS NULL", Long.class))
+                .isEqualTo(1L);
+    }
+
+    @Test
+    void 당당이_답을_진료_질문에_담으면_대화_목록에_addedToVisit가_true() throws Exception {
+        long draft = chatDraft("jisu@x.com", "QUESTION_DRAFT");
+        // 담기 전에는 false
+        mvc.perform(get("/api/chat/messages").cookie(access))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[?(@.id == " + draft + ")].addedToVisit").value(contains(false)));
+
+        add(access, visitId, "{\"content\":\"저녁 식사를 바꿔야 할까요?\",\"chatMessageId\":" + draft + "}")
+                .andExpect(status().isCreated());
+
+        mvc.perform(get("/api/chat/messages").cookie(access))
+                .andExpect(jsonPath("$.data.items[?(@.id == " + draft + ")].addedToVisit").value(contains(true)));
+    }
+
+    @Test
     void 초안과_다른_글이면_대화_번호를_보내도_출처는_USER() throws Exception {   // PR #120 리뷰: 아무 글이나 CHATBOT으로 꾸미지 못하게
         long draft = chatDraft("jisu@x.com", "QUESTION_DRAFT");
 

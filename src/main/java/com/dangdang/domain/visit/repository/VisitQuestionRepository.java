@@ -10,6 +10,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -23,6 +24,37 @@ public interface VisitQuestionRepository extends JpaRepository<VisitQuestion, Lo
 
     // 이 일정의 살아 있는 질문 수 (리포트 「물어볼 것 N개」)
     long countByVisitIdAndDeletedAtIsNull(Long visitId);
+
+    // 중복 막기 — 같은 진료 · 같은 카드 · 같은 내용의 살아 있는 질문 (유니크 인덱스 ux_visit_questions_card_content과 같은 기준)
+    @Query("""
+            select q from VisitQuestion q
+            where q.visit.id = :visitId
+              and q.sourceCard.id = :cardId
+              and q.content = :content
+              and q.deletedAt is null
+            """)
+    Optional<VisitQuestion> findLiveByCardAndContent(@Param("visitId") Long visitId, @Param("cardId") Long cardId,
+                                                     @Param("content") String content);
+
+    // 중복 막기 — 같은 진료 · 같은 당당이 메시지 · 같은 내용의 살아 있는 질문 (ux_visit_questions_chat_content과 같은 기준)
+    @Query("""
+            select q from VisitQuestion q
+            where q.visit.id = :visitId
+              and q.chatMessage.id = :chatMessageId
+              and q.content = :content
+              and q.deletedAt is null
+            """)
+    Optional<VisitQuestion> findLiveByChatMessageAndContent(@Param("visitId") Long visitId,
+                                                            @Param("chatMessageId") Long chatMessageId,
+                                                            @Param("content") String content);
+
+    // 이 당당이 메시지들 중 「진료 질문에 담긴(살아 있는 질문이 있는)」 메시지 id (대화 목록 addedToVisit)
+    @Query("""
+            select distinct q.chatMessage.id from VisitQuestion q
+            where q.chatMessage.id in :chatMessageIds
+              and q.deletedAt is null
+            """)
+    List<Long> findAddedChatMessageIds(@Param("chatMessageIds") Collection<Long> chatMessageIds);
 
     // 이 일정에 붙은 이 질문 (지운 것도 찾음 → 다시 지우기 요청에 처음 지운 시각으로 답하려고)
     // 다른 일정의 질문 id로는 못 찾음
