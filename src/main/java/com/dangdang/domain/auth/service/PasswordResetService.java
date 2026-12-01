@@ -1,6 +1,7 @@
 package com.dangdang.domain.auth.service;
 
 import com.dangdang.domain.auth.dto.response.AuthRetryInfo;
+import com.dangdang.domain.auth.dto.response.PasswordResetVerifyResponse;
 import com.dangdang.domain.auth.exception.AuthErrorCode;
 import com.dangdang.domain.auth.infra.EmailSender;
 import com.dangdang.domain.auth.infra.LoginAttemptStore;
@@ -57,6 +58,21 @@ public class PasswordResetService {
         // 메일은 따로(@Async) 보내고 실패해도 응답은 같다 (계정이 있는지 드러나지 않게) → 실패해도 오늘 횟수는 셈
         emailSender.sendPasswordResetLink(email, frontProperties.baseUrl() + "/reset-password?token=" + token);
         log.info("[Auth] 재설정 링크 발송 - 사용자: {}", user.getId());
+    }
+
+    // 링크를 열었을 때 쓸 수 있는지 미리 확인 (#202). 링크를 쓰지 않아서 confirm 때 그대로 쓸 수 있다
+    @Transactional(readOnly = true)
+    public PasswordResetVerifyResponse verify(String token) {
+        PasswordResetStore.LinkStatus status = resetStore.status(token);
+        if (status.state() == PasswordResetStore.LinkState.USED) {
+            throw new CustomException(AuthErrorCode.RESET_LINK_USED);
+        }
+        if (status.state() != PasswordResetStore.LinkState.VALID) {
+            throw new CustomException(AuthErrorCode.RESET_LINK_EXPIRED);
+        }
+        User user = userRepository.findById(status.userId())
+                .orElseThrow(() -> new CustomException(AuthErrorCode.RESET_LINK_EXPIRED)); // 그 사이 탈퇴
+        return PasswordResetVerifyResponse.of(user.getEmail(), status.expiresAt());
     }
 
     // 2) 새 비밀번호 저장. 성공하면 링크 끝 + 모든 기기 로그아웃

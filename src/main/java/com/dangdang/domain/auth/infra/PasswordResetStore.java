@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.HexFormat;
@@ -27,6 +28,14 @@ public class PasswordResetStore {
     private static final String USER= "pwreset:user";
     private static final String SENDS="pwreset:sends";
     private static final String WAIT = "pwreset:wait:";
+    // 링크를 쓴 뒤 「이미 씀」을 알려 주려고 하루 동안 남기는 표시 (#202). 해시 -> 1
+    private static final String USED = "pwreset:used:";
+    static final Duration MARK_TTL = Duration.ofDays(1);
+
+    // 링크 상태. 링크를 쓰지는 않는다 (확인만)
+    public enum LinkState { VALID, USED, EXPIRED }
+
+    public record LinkStatus(LinkState state, Long userId, Instant expiresAt) {}
 
     private final StringRedisTemplate redis;
 
@@ -63,6 +72,22 @@ public class PasswordResetStore {
         redis.opsForValue().set(USER + userId, hash, LINK_TTL);
     }
 
+    // 링크가 아직 쓸 수 있는지 (#202). 없는 토큰도 EXPIRED (confirm의 AUTH_40008과 같게)
+    public LinkStatus status(String token) {
+        String hash = hash(token);
+        String userId = redis.opsForValue().get(TOKEN + hash);
+        if (userId != null) {
+            Long ttl = redis.getExpire(TOKEN + hash, TimeUnit.MILLISECONDS);
+            if (ttl != null && ttl > 0) {
+                return new LinkStatus(LinkState.VALID, Long.valueOf(userId), Instant.now().plusMillis(ttl));
+            }
+        }
+        if (Boolean.TRUE.equals(redis.hasKey(USED + hash))) {
+            return new LinkStatus(LinkState.USED, null, null);
+        }
+        return new LinkStatus(LinkState.EXPIRED, null, null);   // 30분 지남 · 새 링크를 받아 무효 · 없는 토큰
+    }
+
     // 없으면 null
     public Long findUserId(String token){
         String userId = redis.opsForValue().get(TOKEN + hash(token));
@@ -72,7 +97,12 @@ public class PasswordResetStore {
     // 지웠으면 true. 동시에 두 번 눌러도 한 번만 성공하게
     public boolean consume(String token, Long userId) {
         redis.delete(USER + userId);
-        return Boolean.TRUE.equals(redis.delete(TOKEN + hash(token)));
+        String hash = hash(token);
+        boolean consumed = Boolean.TRUE.equals(redis.delete(TOKEN + hash));
+        if (consumed) {
+            redis.opsForValue().set(USED + hash, "1", MARK_TTL);   // 확인 API가 「이미 씀」을 알려 주게 (#202)
+        }
+        return consumed;
     }
 
     private static String hash(String token) {
