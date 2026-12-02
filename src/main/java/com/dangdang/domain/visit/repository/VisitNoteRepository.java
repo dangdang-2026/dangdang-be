@@ -25,7 +25,8 @@ public interface VisitNoteRepository extends JpaRepository<VisitNote, Long> {
     // 첫 페이지는 cursorAt = 아주 먼 미래, cursorId = Long.MAX 로 불러 전부 최신순으로 받음
     @Query("""
             select n.id as noteId, v.id as visitId, v.visitAt as visitAt,
-                   c.name as careSiteName, n.content as content, n.createdAt as createdAt
+                   c.name as careSiteName, n.content as content, n.createdAt as createdAt,
+                   (n.aiExtract is not null) as aiExtract
             from VisitNote n
             join n.visit v
             left join CareSite c on c.id = v.careSiteId

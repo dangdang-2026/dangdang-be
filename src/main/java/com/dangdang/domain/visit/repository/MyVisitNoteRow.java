@@ -15,4 +15,6 @@ public interface MyVisitNoteRow {
     String getContent();        // 메모 내용 (적은 그대로)
 
     Instant getCreatedAt();     // 메모 만든 시각
+
+    Boolean getAiExtract();     // AI 정리 결과가 있는지 (있으면 true, 정리한 적 없으면 false)
 }

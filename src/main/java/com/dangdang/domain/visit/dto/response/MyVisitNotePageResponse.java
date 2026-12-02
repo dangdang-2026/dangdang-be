@@ -22,7 +22,8 @@ public record MyVisitNotePageResponse(
             LocalDate visitDate,       // 진료 날짜(한국). 미정이면 null
             String careSiteName,       // 병원 이름 (안 골랐으면 null)
             String content,
-            Instant createdAt) {
+            Instant createdAt,
+            boolean aiExtract) {       // AI 정리 결과가 있는지 (목록의 'AI 정리' 배지용)
     }
 
     // fetched = DB에서 size + 1개 요청해서 받은 결과. 넘치면 다음 페이지가 있음
@@ -33,7 +34,8 @@ public record MyVisitNotePageResponse(
         List<Item> items = page.stream()
                 .map(r -> new Item(r.getNoteId(), r.getVisitId(),
                         r.getVisitAt() == null ? null : KoreanTime.dateOf(r.getVisitAt()),
-                        r.getCareSiteName(), r.getContent(), r.getCreatedAt()))
+                        r.getCareSiteName(), r.getContent(), r.getCreatedAt(),
+                        Boolean.TRUE.equals(r.getAiExtract())))
                 .toList();
         if (!hasNext) {
             return new MyVisitNotePageResponse(items, false, null, null);

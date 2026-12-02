@@ -29,7 +29,7 @@ public class MyVisitNoteController {
             description =
                     """
                     **Parameters** size(기본 20, 1~100), cursorAt·cursorId(다음 페이지일 때만, 둘 다 같이)
-                    **Returns** items[]{noteId, visitId, visitDate(한국 날짜, 미정이면 null), careSiteName(병원 이름, 안 골랐으면 null), content, createdAt} + hasNext·nextCursorAt·nextCursorId.
+                    **Returns** items[]{noteId, visitId, visitDate(한국 날짜, 미정이면 null), careSiteName(병원 이름, 안 골랐으면 null), content, createdAt, aiExtract(AI 정리 결과가 있으면 true, 목록의 'AI 정리' 배지용)} + hasNext·nextCursorAt·nextCursorId.
                     메모 만든 시각 최신순. 지운 메모·지운 일정·남의 메모는 빠짐. 없으면 items=[]. 다음 페이지는 받은 nextCursorAt·nextCursorId를 cursorAt·cursorId로 그대로 보냄.
                     커서를 하나만 보내면 VISIT_40004
                     """)
