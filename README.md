@@ -103,16 +103,27 @@
 
 ## 🛠️ Tech Stack
 
-| 분류 | 사용 기술 |
-|---|---|
-| Language · Framework | Java 21 · Spring Boot 4.1 · Spring MVC |
-| Data | Spring Data JPA · PostgreSQL 16 (pgvector) · Flyway |
-| Cache · Store | Redis 7 — Refresh Token · 인증 코드 · 로그인 시도 제한 · AI 하루 횟수 |
-| Security | Spring Security · JWT (jjwt) |
-| 알림 | Web Push (VAPID) · SSE · Spring Mail · `@Scheduled` + ShedLock |
-| 외부 연동 | Kakao 로그인 · 심평원 병원정보 · 식약처 음식 DB |
-| 문서 · 모니터링 | springdoc-openapi (Swagger) · Actuator · Dozzle |
-| Build · Infra | Gradle · Docker Compose · Docker Hub · GitHub Actions · Nginx |
+<div align="center">
+
+**Language · Framework**<br/>
+<img src="https://skillicons.dev/icons?i=java,spring&theme=light" height="40" alt="Java, Spring Boot" /><br/>
+<sub>Java 21 · Spring Boot 4.1 · Spring MVC</sub>
+
+**Data · Cache**<br/>
+<img src="https://skillicons.dev/icons?i=postgres,redis&theme=light" height="40" alt="PostgreSQL, Redis" /><br/>
+<sub>Spring Data JPA · PostgreSQL 16 (pgvector) · Flyway · Redis 7</sub>
+
+**Security · 알림**<br/>
+<sub>Spring Security · JWT (jjwt) · Web Push (VAPID) · SSE · Spring Mail · `@Scheduled` · ShedLock</sub>
+
+**외부 연동 · 문서**<br/>
+<sub>Kakao 로그인 · 심평원 병원정보 · 식약처 음식 DB · springdoc-openapi (Swagger) · Actuator · Dozzle</sub>
+
+**Build · Infra**<br/>
+<img src="https://skillicons.dev/icons?i=gradle,docker,githubactions,nginx&theme=light" height="40" alt="Gradle, Docker, GitHub Actions, Nginx" /><br/>
+<sub>Gradle · Docker Compose · Docker Hub · GitHub Actions · Nginx</sub>
+
+</div>
 
 <br/>
 
