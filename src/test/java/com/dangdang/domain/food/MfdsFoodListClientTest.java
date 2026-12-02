@@ -56,6 +56,26 @@ class MfdsFoodListClientTest {
     }
 
     @Test
+    void 원재료_생것은_받아_이름을_언더스코어로_바꾸고_가공식품은_버린다() {
+        // 음식(D) + 원재료 생것(R1·R2)만. 가공식품(P)·가공된 원재료(R1 과자)는 버림 (#252)
+        FoodListClient.Page page = parse("""
+                {"header":{"resultCode":"00"},"body":{"totalCount":4,"items":[
+                  {"FOOD_CD":"R121-1","FOOD_NM_KR":"바나나, 생것","DB_GRP_CM":"R1","FOOD_OR_CD":"1",
+                   "FOOD_CAT1_NM":"과일류","FOOD_REF_NM":"바나나","SERVING_SIZE":"100g","AMT_NUM1":"80.000"},
+                  {"FOOD_CD":"R221-1","FOOD_NM_KR":"명태, 알, 생것","DB_GRP_CM":"R2","FOOD_OR_CD":"2",
+                   "FOOD_CAT1_NM":"어패류","FOOD_REF_NM":"명태","SERVING_SIZE":"100g"},
+                  {"FOOD_CD":"R121-2","FOOD_NM_KR":"과자, 쿠키","DB_GRP_CM":"R1","FOOD_OR_CD":"1"},
+                  {"FOOD_CD":"P101-1","FOOD_NM_KR":"가공식품","DB_GRP_CM":"P","FOOD_OR_CD":"1"}
+                 ]}}
+                """);
+
+        assertThat(page.rows()).extracting(FoodListClient.Row::name)
+                .containsExactly("바나나_생것", "명태_알_생것");   // 쉼표 → _, 가공식품·가공원재료 제외
+        assertThat(page.rows().getFirst().repName()).isEqualTo("바나나");
+        assertThat(page.rows().getFirst().origin()).isEqualTo(1);
+    }
+
+    @Test
     void 쉼표_든_숫자와_빈_값과_ml을_읽는다() {
         FoodListClient.Page page = parse("""
                 {"header":{"resultCode":"00"},"body":{"totalCount":1,"items":[
