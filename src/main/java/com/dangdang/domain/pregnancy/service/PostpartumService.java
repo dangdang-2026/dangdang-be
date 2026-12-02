@@ -10,8 +10,10 @@ import com.dangdang.domain.pregnancy.enums.PregnancyState;
 import com.dangdang.domain.pregnancy.exception.PregnancyErrorCode;
 import com.dangdang.domain.pregnancy.repository.PregnancyRepository;
 import com.dangdang.domain.reminder.repository.ReminderRepository;
+import com.dangdang.domain.user.entity.NotificationPreference;
 import com.dangdang.domain.user.entity.User;
 import com.dangdang.domain.user.exception.UserErrorCode;
+import com.dangdang.domain.user.repository.NotificationPreferenceRepository;
 import com.dangdang.domain.user.repository.UserRepository;
 import com.dangdang.domain.user.service.SensitiveConsentGuard;
 import com.dangdang.global.common.KoreanTime;
@@ -39,8 +41,18 @@ public class PostpartumService {
     private final ReminderRepository reminderRepository;
     private final PostpartumTestRepository postpartumTestRepository;
     private final UserRepository userRepository;
+    private final NotificationPreferenceRepository notificationPreferenceRepository;
     private final Clock clock;
     private final SensitiveConsentGuard sensitiveConsentGuard;
+
+    // 측정 알림 설정을 켜고/끈다 — 출산·졸업이면 끄고(산후 기본 멈춤), 출산 되돌리기면 임신 중처럼 다시 켠다 (#228)
+    // 산후에선 게이트(allowsMeasurement)가 허용하므로, 사용자가 마이페이지에서 다시 켜면 실제로 발송된다
+    // 설정 줄이 없으면 만들어서 바꾼다 (기본값은 발송으로 쳐서, 끄기를 확실히 하려면 줄이 있어야 함)
+    private void setMeasurementEnabled(User user, boolean enabled) {
+        NotificationPreference pref = notificationPreferenceRepository.findByUserId(user.getId())
+                .orElseGet(() -> notificationPreferenceRepository.save(NotificationPreference.defaultsFor(user)));
+        pref.update(enabled, null, null, null, null, null);
+    }
 
     // E-03 입원했어요 / E-04 다시 켜기
     @Transactional
@@ -107,6 +119,7 @@ public class PostpartumService {
             throw new CustomException(PregnancyErrorCode.DIAGNOSIS_AFTER_DELIVERY_DATE);
         }
         p.deliver(deliveryDate, now);
+        setMeasurementEnabled(p.getUser(), false);   // 산후 기본 멈춤 — 산후에 마이페이지로 다시 켜면 발송 (#228)
         int paused = cancelScheduled(userId);
         log.info("[산후] 출산일 저장 - 사용자: {}, 멈춘 알림: {}", userId, paused);
         return PregnancyStateResponse.of(p, paused);
@@ -120,6 +133,7 @@ public class PostpartumService {
         lockUser(userId);
         Pregnancy p = postpartum(userId);   // 산후가 아니면 409 PREGNANCY_40901
         p.undoDelivery(clock.instant());
+        setMeasurementEnabled(p.getUser(), true);   // 임신 중으로 되돌리니 측정 알림도 다시 켠다 (출산 때 꺼 둔 것을 되돌림, #228)
         log.info("[산후] 출산 되돌리기 - 사용자: {}", userId);
         return PregnancyStateResponse.of(p, 0);
     }
@@ -151,13 +165,14 @@ public class PostpartumService {
     }
 
     // E-12 임신 중 관리 졸업 — 산후에서만 (「다른 상황」·입원 중에는 열리지 않음)
+    // ENDED로 끝내지 않고 산후 관리 모드(POSTPARTUM)를 유지한다 (#228). 측정 알림은 멈춰 두고, 산후에 마이페이지로 다시 켤 수 있다
     @Transactional
     public GraduationResponse graduate(Long userId) {
         lockUser(userId);
-        Pregnancy p = postpartum(userId);
+        Pregnancy p = postpartum(userId);   // 산후가 아니면 409 PREGNANCY_40901
         User user = p.getUser();
         Instant now = clock.instant();
-        p.graduate(now);
+        setMeasurementEnabled(user, false);   // 관리 마치기 = 측정 알림 멈춤 (상태는 POSTPARTUM 그대로)
         long weeks = Math.max(1, Duration.between(user.getCreatedAt(), now).toDays() / 7);
         long days = Math.max(1, ChronoUnit.DAYS.between(KoreanTime.dateOf(user.getCreatedAt()), today()) + 1);
         return new GraduationResponse(pregnancyRepository.countReadings(userId), weeks, days);

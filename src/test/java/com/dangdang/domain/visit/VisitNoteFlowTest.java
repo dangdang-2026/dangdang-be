@@ -20,6 +20,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import java.time.Instant;
 
 import static com.dangdang.support.TestConsents.grantSensitive;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -138,6 +139,74 @@ class VisitNoteFlowTest {
         update(access, visitId, note, "{\"content\":\"고침\"}").andExpect(status().isNotFound());
     }
 
+    // ---------- 내 진료 메모 모아 보기 ----------
+
+    @Test
+    void 모아보기는_최신순이고_병원이름_진료일을_담고_지운일정_남의것은_빠진다() throws Exception {
+        long careSite = createCareSite(access, "A병원", "OBGYN");
+        long visitA = createVisitWith(access, careSite, "2026-03-10T01:00:00+09:00");   // 병원·날짜 있음
+        long first = addNote(access, visitA, "첫 메모");
+        long second = addNote(access, visitA, "둘째 메모");
+        long third = addNote(access, visitId, "날짜·병원 없는 메모");   // visitId = {}로 만든 일정 (미정·병원 없음)
+        // 첫 메모에만 AI 정리 결과가 있는 상태 (목록의 'AI 정리' 배지 검증용)
+        jdbc.update("UPDATE visit_notes SET ai_extract = CAST(? AS jsonb) WHERE id = ?", "{\"summary\":\"정리\"}", first);
+
+        // 지운 일정의 메모는 빠짐
+        long toDelete = createVisit(access);
+        addNote(access, toDelete, "지워질 일정 메모");
+        mvc.perform(delete("/api/visits/" + toDelete).cookie(access)).andExpect(status().isOk());
+        // 남의 메모도 빠짐
+        long othersVisit = createVisit(other);
+        addNote(other, othersVisit, "남의 메모");
+
+        String body = mvc.perform(get("/api/me/visit-notes").cookie(access))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items", hasSize(3)))
+                .andExpect(jsonPath("$.data.hasNext").value(false))
+                // 만든 시각 최신순: 셋째 → 둘째 → 첫째
+                .andExpect(jsonPath("$.data.items[*].noteId").value(contains((int) third, (int) second, (int) first)))
+                .andExpect(jsonPath("$.data.items[0].content").value("날짜·병원 없는 메모"))
+                .andExpect(jsonPath("$.data.items[0].visitId").value((int) visitId))
+                .andExpect(jsonPath("$.data.items[0].visitDate").doesNotExist())      // 날짜 미정
+                .andExpect(jsonPath("$.data.items[0].careSiteName").doesNotExist())   // 병원 안 고름
+                .andExpect(jsonPath("$.data.items[0].aiExtract").value(false))        // 정리 안 함
+                .andExpect(jsonPath("$.data.items[2].content").value("첫 메모"))
+                .andExpect(jsonPath("$.data.items[2].visitId").value((int) visitA))
+                .andExpect(jsonPath("$.data.items[2].visitDate").value("2026-03-10"))
+                .andExpect(jsonPath("$.data.items[2].careSiteName").value("A병원"))
+                .andExpect(jsonPath("$.data.items[2].aiExtract").value(true))         // 첫 메모만 AI 정리 있음
+                .andReturn().getResponse().getContentAsString();
+        // 지운 일정·남의 메모는 안 들어옴
+        assertThat(body).doesNotContain("지워질 일정 메모").doesNotContain("남의 메모");
+    }
+
+    @Test
+    void 모아보기_커서로_다음_페이지를_받고_커서를_하나만_보내면_400() throws Exception {
+        long first = addNote(access, visitId, "첫 메모");
+        long second = addNote(access, visitId, "둘째 메모");
+
+        // size=1 → 최신(둘째)만, 다음 페이지 있음
+        String page1 = mvc.perform(get("/api/me/visit-notes").cookie(access).param("size", "1"))
+                .andExpect(jsonPath("$.data.items", hasSize(1)))
+                .andExpect(jsonPath("$.data.items[0].noteId").value((int) second))
+                .andExpect(jsonPath("$.data.hasNext").value(true))
+                .andReturn().getResponse().getContentAsString();
+        String cursorAt = JsonPath.read(page1, "$.data.nextCursorAt");
+        int cursorId = JsonPath.read(page1, "$.data.nextCursorId");
+
+        // 받은 커서로 다음 페이지 → 첫째
+        mvc.perform(get("/api/me/visit-notes").cookie(access).param("size", "1")
+                        .param("cursorAt", cursorAt).param("cursorId", String.valueOf(cursorId)))
+                .andExpect(jsonPath("$.data.items", hasSize(1)))
+                .andExpect(jsonPath("$.data.items[0].noteId").value((int) first))
+                .andExpect(jsonPath("$.data.hasNext").value(false));
+
+        // 커서를 하나만 보내면 400
+        mvc.perform(get("/api/me/visit-notes").cookie(access).param("cursorId", "5"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("VISIT_40004"));
+    }
+
     // ---------- 도우미 ----------
 
     private Cookie signupAndLogin(String email) throws Exception {
@@ -155,6 +224,29 @@ class VisitNoteFlowTest {
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         return ((Number) JsonPath.read(body, "$.data.visitId")).longValue();
+    }
+
+    private long createCareSite(Cookie who, String name, String department) throws Exception {
+        String body = mvc.perform(post("/api/care-sites").cookie(who).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"" + name + "\",\"department\":\"" + department + "\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return ((Number) JsonPath.read(body, "$.data.careSiteId")).longValue();
+    }
+
+    private long createVisitWith(Cookie who, long careSiteId, String visitAtIso) throws Exception {
+        String body = mvc.perform(post("/api/visits").cookie(who).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"careSiteId\":" + careSiteId + ",\"visitAt\":\"" + visitAtIso + "\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return ((Number) JsonPath.read(body, "$.data.visitId")).longValue();
+    }
+
+    private long addNote(Cookie who, long visit, String content) throws Exception {
+        String body = add(who, visit, "{\"content\":\"" + content + "\"}")
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return ((Number) JsonPath.read(body, "$.data.noteId")).longValue();
     }
 
     private ResultActions add(Cookie who, long visit, String json) throws Exception {

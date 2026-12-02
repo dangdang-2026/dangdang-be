@@ -51,7 +51,8 @@ class ReminderBatchDrainTest extends ReminderTestBase {
     }
 
     // 푸시가 느려서(한 건에 3초) 한 바퀴 20초가 다 차면, 묶음 중간이라도 거기서 끊는다.
-    // 못 보낸 건 SCHEDULED로 남아 다음 바퀴에 그대로 읽힌다 (ROUND_LIMIT 20초, PR #213 리뷰)
+    // 못 보낸 건 SCHEDULED로 남아 다음 바퀴에 그대로 읽힌다 (ROUND_LIMIT 20초).
+    // 발송이 병렬(be #218)이라 정확한 개수는 스레드 스케줄링을 타므로 "일부만 보내고 나머지는 남는다"만 본다
     @Test
     void 푸시가_느려_한_바퀴_20초가_차면_거기서_끊고_나머지는_다음_바퀴로_남긴다() {
         subscribe(jisuId, ENDPOINT);
@@ -60,9 +61,9 @@ class ReminderBatchDrainTest extends ReminderTestBase {
 
         scheduler.run();
 
-        // 3초짜리를 20초 안에 보내면 7건(21초째에 끊김). 나머지는 손도 안 댄 SCHEDULED
-        assertThat(countStatus("SENT")).isEqualTo(7);
-        assertThat(fakeSender.sent).hasSize(7);
-        assertThat(countStatus("SCHEDULED")).isEqualTo(93);
+        int sent = countStatus("SENT");
+        assertThat(sent).isBetween(1, 99);                            // 적어도 하나는 보내고, 100개를 다 보내진 않는다
+        assertThat(fakeSender.sent).hasSize(sent);                    // 보낸 수와 발송 호출 수가 같다
+        assertThat(countStatus("SCHEDULED")).isEqualTo(100 - sent);   // 나머지는 손도 안 댄 SCHEDULED
     }
 }

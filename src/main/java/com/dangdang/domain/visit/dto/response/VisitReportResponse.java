@@ -83,12 +83,16 @@ public record VisitReportResponse(
             Boolean aboveTarget,             // 그때 목표가 없었으면 null
             boolean enteredLate,             // 30분 넘게 늦게 「적었는지」
             Instant expectedAt,              // 재야 할 시각 (식후가 아니거나 모르면 null)
-            ReadingTiming timing) {          // 늦게 「쟀는지」 EARLY·ON_TIME·LATE (±15분, H-05). expectedAt이 null이면 null
+            ReadingTiming timing,            // 늦게 「쟀는지」 EARLY·ON_TIME·LATE (±15분, H-05). expectedAt이 null이면 null
+            boolean edited,                  // 저장한 뒤 값·시점·잴 때·잰 시각을 고친 적이 있는지 (「수정됨」, 기록 조회와 같은 규칙)
+            Integer originalValue,           // 처음 저장한 값. 안 고쳤거나 처음 값으로 되돌렸으면 null
+            MeterLimit originalMeterLimit) { // 처음 저장 때 HI·LO였으면 그 글자. 아니면 null
 
         public static Row of(Reading r, Boolean aboveTarget, Instant expectedAt) {
             return new Row(r.getId(), r.getMeasuredAt(), r.getReadingType(), r.getSlot(), r.getValue(),
                     r.getMeterLimit(), aboveTarget, r.isEnteredLate(),
-                    expectedAt, ReadingEvaluator.timing(r.getMeasuredAt(), expectedAt));
+                    expectedAt, ReadingEvaluator.timing(r.getMeasuredAt(), expectedAt),
+                    r.getEditedAt() != null, r.getOriginalValue(), r.getOriginalMeterLimit());
         }
     }
 

@@ -100,6 +100,47 @@ class PostPrecheckFlowTest {
     }
 
     @Test
+    void 전화번호가_있으면_PHONE_이슈로_경고한다() throws Exception {
+        given(postCheckClient.check(any(), any(), anyBoolean())).willReturn(new PostCheckClient.Result(List.of(), false));
+
+        mvc.perform(post("/api/posts/precheck").cookie(jisu).contentType(MediaType.APPLICATION_JSON)
+                        .content(body("제목", "궁금하면 010-1234-5678로 연락 주세요")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.checked").value(true))
+                .andExpect(jsonPath("$.data.issues[0].kind").value("PHONE"))
+                .andExpect(jsonPath("$.data.issues[0].quote").value("010-1234-5678"));
+        // 같은 본문으로 올리면 운영자 검토함에 들어가도록 PHONE을 기억한다 (약·용량과 똑같이)
+        String key = redis.keys("post:precheck:*").iterator().next();
+        assertThat(redis.opsForValue().get(key)).isEqualTo("PHONE");
+    }
+
+    @Test
+    void AI가_찾은_것과_전화번호를_같이_돌려준다() throws Exception {
+        given(postCheckClient.check(any(), any(), anyBoolean())).willReturn(new PostCheckClient.Result(List.of(
+                new PostCheckClient.Issue("DOSE", "인슐린 8단위")), true));
+
+        mvc.perform(post("/api/posts/precheck").cookie(jisu).contentType(MediaType.APPLICATION_JSON)
+                        .content(body("제목", "인슐린 8단위. 010 9876 5432 로 연락")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.issues.length()").value(2))
+                .andExpect(jsonPath("$.data.issues[0].kind").value("DOSE"))      // AI 이슈 먼저
+                .andExpect(jsonPath("$.data.issues[1].kind").value("PHONE"))     // 전화번호 뒤에
+                .andExpect(jsonPath("$.data.issues[1].quote").value("010 9876 5432"));
+        String key = redis.keys("post:precheck:*").iterator().next();
+        assertThat(redis.opsForValue().get(key)).contains("DOSE").contains("PHONE");
+    }
+
+    @Test
+    void 혈당_숫자나_날짜는_전화번호로_오탐하지_않는다() throws Exception {
+        given(postCheckClient.check(any(), any(), anyBoolean())).willReturn(new PostCheckClient.Result(List.of(), false));
+
+        mvc.perform(post("/api/posts/precheck").cookie(jisu).contentType(MediaType.APPLICATION_JSON)
+                        .content(body("기록", "공복 95 식후 140 이고 2026-11-30에 쟀어요")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.issues").isEmpty());
+    }
+
+    @Test
     void 걸린_게_없으면_빈_목록() throws Exception {
         given(postCheckClient.check(any(), any(), anyBoolean())).willReturn(new PostCheckClient.Result(List.of(), false));
 

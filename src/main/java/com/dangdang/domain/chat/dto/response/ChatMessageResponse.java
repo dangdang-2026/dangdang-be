@@ -29,9 +29,16 @@ public record ChatMessageResponse(
                         "APP_HELP", "ABOUT"})
         ChatUnknownReason reason,
         @Schema(description = "도움이 됐나요 (안 눌렀으면 null)") Boolean helpful,
+        @Schema(description = "QUESTION_DRAFT 답을 진료 질문에 담았으면 true → 「진료 질문에 추가함」 (#205). 다른 종류는 false")
+        boolean addedToVisit,
         Instant createdAt) {
 
+    // 목록이 아닌 곳(답 생성·평가)에서는 아직 담김 여부를 따지지 않음 → false
     public static ChatMessageResponse from(ChatMessage m) {
+        return from(m, false);
+    }
+
+    public static ChatMessageResponse from(ChatMessage m, boolean addedToVisit) {
         ChatPayload p = m.getPayload();
         return new ChatMessageResponse(m.getId(), m.getRole(), m.getKind(), m.getContent(),
                 p == null ? null : p.records(),
@@ -40,6 +47,6 @@ public record ChatMessageResponse(
                 p == null ? null : p.actions(),
                 p == null ? null : p.risk(),
                 p == null ? null : p.reason(),
-                m.getHelpful(), m.getCreatedAt());
+                m.getHelpful(), addedToVisit, m.getCreatedAt());
     }
 }

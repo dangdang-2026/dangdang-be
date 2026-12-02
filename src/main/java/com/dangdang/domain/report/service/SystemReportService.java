@@ -28,7 +28,8 @@ public class SystemReportService {
             "URGENT_MEDICAL", ReportReason.CRISIS,         // 위급·마음·저혈당·폭력 피해는 처리함 맨 위 (자동 위급)
             "MIND", ReportReason.CRISIS,
             "LOW_GLUCOSE", ReportReason.CRISIS,
-            "SAFETY", ReportReason.CRISIS);
+            "SAFETY", ReportReason.CRISIS,
+            "PHONE", ReportReason.PRIVACY);                // 전화번호 등 개인정보 노출 (#226)
     private static final String DETAIL = "올리기 전 안내를 보고도 올림 (자동: %s)";
 
     private final ReportRepository reportRepository;

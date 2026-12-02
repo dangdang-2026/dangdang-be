@@ -34,18 +34,7 @@
 
 ## 🏗️ 구조
 
-```mermaid
-flowchart LR
-    FE["Frontend (PWA)<br/>Vercel"] -->|REST · 쿠키 JWT| NG["Nginx<br/>api.dang-dang.site"]
-    NG --> BE["Spring Boot<br/>app-blue / app-green"]
-    BE --> DB[("PostgreSQL 16<br/>+ pgvector")]
-    BE --> R[("Redis 7")]
-    BE -->|Web Push · SSE| FE
-    BE -->|OAuth| K["Kakao"]
-    BE -->|공공데이터| H["심평원 · 식약처"]
-    BE -->|SMTP| M["메일"]
-    BE -.내부망.-> AI["AI 서버<br/>dangdang-ai"]
-```
+<img src="docs/backend-flow.png" width="100%" alt="당당 백엔드 흐름도 — 클라이언트(React PWA) → Nginx → Spring Boot, 그리고 PostgreSQL(pgvector)·Redis·FastAPI AI 서버(내부망)·Kakao 로그인·메일·공공데이터(심평원·식약처) 연동" />
 
 | 부분 | 어떻게 |
 |---|---|
@@ -70,7 +59,7 @@ flowchart LR
 | `/api/today` · `/api/records` | 오늘 화면 · 기록 모아 보기 |
 | `/api/meals` · `/api/foods` | 식사 기록 · 음식 검색 · 사진으로 음식 후보 |
 | `/api/me/foods` · `/api/me/meal-plan` | 내 음식 · 식단 계획 |
-| `/api/readings` | 혈당 기록 |
+| `/api/readings` · `/api/insulin-logs` | 혈당 기록 · 인슐린 투여 기록 |
 | `/api/reminders` · `/api/push-subscriptions` | 측정 알림 · 10분 뒤 다시 · 웹 푸시 구독 |
 | `/api/notifications` | 알림함 · 읽음 · 실시간 받기 (SSE) |
 
@@ -92,28 +81,49 @@ flowchart LR
 | `/api/community` · `/api/blocks` · `/api/reports` | 프로필 · 안 보기 · 신고 · 이용 제한 · 이의 신청 |
 | `/api/cards` · `/api/announcements` | 당당 소식 카드뉴스 · 스플래시 소식 |
 
+**당당 상점**
+
+결제는 없고 판매처 링크로만 보내요.
+
+| 경로 | 하는 일 |
+|---|---|
+| `/api/products` | 상품 목록 · 상세 · 혈당 후기 · 저당 추천 |
+| `/api/products/{id}/like` · `/api/products/{id}/visits` | 찜 · 판매처로 간 기록 |
+| `/api/me/shopping-summary` 외 | 내 찜 · 간 기록 · 최근 본 상품 |
+
 **계정 · 운영**
 
 | 경로 | 하는 일 |
 |---|---|
 | `/api/auth` | 이메일 인증 · 가입 · 로그인 · 카카오 · 토큰 재발급 · 비밀번호 재설정 |
 | `/api/me` | 내 정보 · 동의 · 출산 예정일 · 알림 설정 · 탈퇴 |
-| `/api/admin/**` | 운영자 전용 — 카드 · 소식 · 신고 처리함 · 이용 제한 |
+| `/api/admin/**` | 운영자 전용 — 대시보드 · 회원 · 카드 · 소식 · 신고 처리함 · 이용 제한 |
 
 <br/>
 
 ## 🛠️ Tech Stack
 
-| 분류 | 사용 기술 |
-|---|---|
-| Language · Framework | Java 21 · Spring Boot 4.1 · Spring MVC |
-| Data | Spring Data JPA · PostgreSQL 16 (pgvector) · Flyway |
-| Cache · Store | Redis 7 — Refresh Token · 인증 코드 · 로그인 시도 제한 · AI 하루 횟수 |
-| Security | Spring Security · JWT (jjwt) |
-| 알림 | Web Push (VAPID) · SSE · Spring Mail · `@Scheduled` + ShedLock |
-| 외부 연동 | Kakao 로그인 · 심평원 병원정보 · 식약처 음식 DB |
-| 문서 · 모니터링 | springdoc-openapi (Swagger) · Actuator · Dozzle |
-| Build · Infra | Gradle · Docker Compose · Docker Hub · GitHub Actions · Nginx |
+<div align="center">
+
+**Language · Framework**<br/>
+<img src="https://skillicons.dev/icons?i=java,spring&theme=light" height="40" alt="Java, Spring Boot" /><br/>
+<sub>Java 21 · Spring Boot 4.1 · Spring MVC</sub>
+
+**Data · Cache**<br/>
+<img src="https://skillicons.dev/icons?i=postgres,redis&theme=light" height="40" alt="PostgreSQL, Redis" /><br/>
+<sub>Spring Data JPA · PostgreSQL 16 (pgvector) · Flyway · Redis 7</sub>
+
+**Security · 알림**<br/>
+<sub>Spring Security · JWT (jjwt) · Web Push (VAPID) · SSE · Spring Mail · `@Scheduled` · ShedLock</sub>
+
+**외부 연동 · 문서**<br/>
+<sub>Kakao 로그인 · 심평원 병원정보 · 식약처 음식 DB · springdoc-openapi (Swagger) · Actuator · Dozzle</sub>
+
+**Build · Infra**<br/>
+<img src="https://skillicons.dev/icons?i=gradle,docker,githubactions,nginx&theme=light" height="40" alt="Gradle, Docker, GitHub Actions, Nginx" /><br/>
+<sub>Gradle · Docker Compose · Docker Hub · GitHub Actions · Nginx</sub>
+
+</div>
 
 <br/>
 
@@ -126,13 +136,14 @@ flowchart LR
 src/main/java/com/dangdang
 ├── domain/                 # 도메인별로 나눔 (controller · service · repository · entity · dto · exception)
 │   ├── auth/ · user/
-│   ├── criteria/ · record/ · meal/ · food/ · myfood/ · mealplan/ · reading/
+│   ├── criteria/ · record/ · reading/ · insulin/
+│   ├── meal/ · food/ · myfood/ · mealplan/
 │   ├── reminder/           #   + scheduler (측정 알림 발송)
 │   ├── push/ · notification/   #   + 웹 푸시 · SSE
 │   ├── caresite/ · visit/ · pregnancy/ · postpartum/
-│   ├── chat/
+│   ├── chat/ · shop/
 │   ├── post/ · comment/ · community/ · report/
-│   └── card/ · announcement/
+│   └── card/ · announcement/ · admin/
 └── global/
     ├── ai/                 # AI 서버 호출 · 동의 · 하루 횟수 (AiGuard)
     ├── common/             # BaseResponse, BaseTimeEntity
@@ -199,8 +210,9 @@ docker compose -f docker/docker-compose.local.yml up -d
 | 메일 | `MAIL_USERNAME` `MAIL_PASSWORD` `MAIL_SENDER` |
 | AI 서버 | `AI_BASE_URL` `INTERNAL_TOKEN` `FOOD_EMBEDDING_FILL_ENABLED` |
 | 카드 이미지 | `CARD_IMAGE_STORAGE` `S3_BUCKET` `S3_REGION` `S3_PUBLIC_BASE_URL` `AWS_ACCESS_KEY_ID` `AWS_SECRET_ACCESS_KEY` |
-| 외부 API | `HIRA_SERVICE_KEY` |
+| 외부 API | `HIRA_SERVICE_KEY` `HIRA_SYNC_ENABLED` `MFDS_SERVICE_KEY` `FOOD_SYNC_ENABLED` |
 | 프론트 연결 | `FRONT_BASE_URL` `CORS_ALLOWED_ORIGINS` |
+| 운영자 화면 | `CORS_ADMIN_ALLOWED_ORIGINS` `ADMIN_ALLOWED_IPS` |
 
 <br/>
 
@@ -262,10 +274,15 @@ main        배포 브랜치 — 직접 작업하지 않음, Push되면 자동 �
 
 ## 👥 Team
 
+<div align="center">
+
 | <img src="https://avatars.githubusercontent.com/seungminng123" width="90" /> | <img src="https://avatars.githubusercontent.com/dahyun0423" width="90" /> |
 |:---:|:---:|
 | **김승민** · [@seungminng123](https://github.com/seungminng123) | **임다현** · [@dahyun0423](https://github.com/dahyun0423) |
 | Frontend · Backend | PM · AI · Infra |
+| <sub>기록 · 측정 알림<br/>인슐린 기록<br/>진료 리포트<br/>음식 · 식단</sub> | <sub>인증 · 카카오 로그인<br/>당당 상점<br/>커뮤니티 · 소식<br/>운영자 도구</sub> |
+
+</div>
 
 <div align="center">
 

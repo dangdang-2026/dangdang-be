@@ -19,6 +19,7 @@ import com.dangdang.domain.user.exception.UserErrorCode;
 import com.dangdang.domain.user.repository.UserRepository;
 import com.dangdang.domain.user.service.ConsentService;
 import com.dangdang.domain.user.service.SensitiveConsentGuard;
+import com.dangdang.domain.visit.repository.VisitQuestionRepository;
 import com.dangdang.global.ai.AiFeature;
 import com.dangdang.global.ai.AiGuard;
 import com.dangdang.global.exception.CustomException;
@@ -55,6 +56,7 @@ public class ChatService {
     static final Duration ANSWER_GIVE_UP = Duration.ofMinutes(1);
 
     private final ChatMessageRepository chatMessageRepository;
+    private final VisitQuestionRepository visitQuestionRepository;   // 대화 목록 addedToVisit (#205)
     private final UserRepository userRepository;
     private final PregnancyRepository pregnancyRepository;
     private final ConsentService consentService;
@@ -271,7 +273,17 @@ public class ChatService {
         boolean hasNext = rows.size() > size;
         List<ChatMessage> page = hasNext ? rows.subList(0, size) : rows;
         Long nextCursorId = hasNext ? page.get(page.size() - 1).getId() : null;
-        return new ChatPageResponse(page.stream().map(ChatMessageResponse::from).toList(), size, hasNext, nextCursorId);
+        // 이 장의 「물어볼 말 정리」(QUESTION_DRAFT) 답 중 진료 질문에 담긴 것 → 화면 「진료 질문에 추가함」 (#205)
+        List<Long> draftIds = page.stream()
+                .filter(m -> m.getKind() == ChatKind.QUESTION_DRAFT)
+                .map(ChatMessage::getId)
+                .toList();
+        Set<Long> addedIds = draftIds.isEmpty() ? Set.of()
+                : Set.copyOf(visitQuestionRepository.findAddedChatMessageIds(draftIds));
+        List<ChatMessageResponse> items = page.stream()
+                .map(m -> ChatMessageResponse.from(m, addedIds.contains(m.getId())))
+                .toList();
+        return new ChatPageResponse(items, size, hasNext, nextCursorId);
     }
 
     // 대화 지우기 — 바로 삭제 (보관 기간 결정 10/22)

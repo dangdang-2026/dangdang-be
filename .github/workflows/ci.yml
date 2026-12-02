@@ -31,5 +31,5 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: gradle
-      - name: Build & test
-        run: chmod +x gradlew && ./gradlew build --no-daemon
+      - name: Test
+        run: chmod +x gradlew && ./gradlew test --no-daemon

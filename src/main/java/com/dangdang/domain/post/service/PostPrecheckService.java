@@ -11,6 +11,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClientException;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 
 @Slf4j
@@ -31,13 +33,15 @@ public class PostPrecheckService {
             if (result == null) {
                 return PostPrecheckResponse.notChecked();
             }
-            log.info("[Precheck] 사용자: {}, 걸린 문장: {}개, GPT 확인: {}",
-                    userId, result.issues() == null ? 0 : result.issues().size(), result.llmChecked());
-            PostPrecheckResponse response = PostPrecheckResponse.from(result);
+            // AI가 잡은 종류(약·용량 등) + 서버가 로컬로 잡는 전화번호(#226, PHONE)를 한 목록으로 — 전화번호도 약·용량과 똑같이 경고 + 운영자 검토함
+            List<PostPrecheckResponse.Issue> issues = new ArrayList<>(PostPrecheckResponse.from(result).issues());
+            PhoneNumberDetector.findPhones(request.title(), request.content())
+                    .forEach(phone -> issues.add(new PostPrecheckResponse.Issue(PhoneNumberDetector.KIND, phone)));
+            log.info("[Precheck] 사용자: {}, 걸린 문장: {}개, GPT 확인: {}", userId, issues.size(), result.llmChecked());
             // 같은 본문으로 글을 쓰면 이 종류로 운영자 처리함에 넣는다 (PostService.create). 걸린 게 없으면 예전 기록을 지운다
             kindStore.save(userId, request.content(),
-                    response.issues().stream().map(PostPrecheckResponse.Issue::kind).filter(Objects::nonNull).distinct().toList());
-            return response;
+                    issues.stream().map(PostPrecheckResponse.Issue::kind).filter(Objects::nonNull).distinct().toList());
+            return new PostPrecheckResponse(issues, true);
         } catch (RestClientException e) {
             log.warn("[Precheck] AI 서버 실패 - 검사 없이 통과: {}", e.getClass().getSimpleName());
             return PostPrecheckResponse.notChecked();
