@@ -70,7 +70,7 @@ flowchart LR
 | `/api/today` · `/api/records` | 오늘 화면 · 기록 모아 보기 |
 | `/api/meals` · `/api/foods` | 식사 기록 · 음식 검색 · 사진으로 음식 후보 |
 | `/api/me/foods` · `/api/me/meal-plan` | 내 음식 · 식단 계획 |
-| `/api/readings` | 혈당 기록 |
+| `/api/readings` · `/api/insulin-logs` | 혈당 기록 · 인슐린 투여 기록 |
 | `/api/reminders` · `/api/push-subscriptions` | 측정 알림 · 10분 뒤 다시 · 웹 푸시 구독 |
 | `/api/notifications` | 알림함 · 읽음 · 실시간 받기 (SSE) |
 
@@ -92,13 +92,23 @@ flowchart LR
 | `/api/community` · `/api/blocks` · `/api/reports` | 프로필 · 안 보기 · 신고 · 이용 제한 · 이의 신청 |
 | `/api/cards` · `/api/announcements` | 당당 소식 카드뉴스 · 스플래시 소식 |
 
+**당당 상점**
+
+결제는 없고 판매처 링크로만 보내요.
+
+| 경로 | 하는 일 |
+|---|---|
+| `/api/products` | 상품 목록 · 상세 · 혈당 후기 · 저당 추천 |
+| `/api/products/{id}/like` · `/api/products/{id}/visits` | 찜 · 판매처로 간 기록 |
+| `/api/me/shopping-summary` 외 | 내 찜 · 간 기록 · 최근 본 상품 |
+
 **계정 · 운영**
 
 | 경로 | 하는 일 |
 |---|---|
 | `/api/auth` | 이메일 인증 · 가입 · 로그인 · 카카오 · 토큰 재발급 · 비밀번호 재설정 |
 | `/api/me` | 내 정보 · 동의 · 출산 예정일 · 알림 설정 · 탈퇴 |
-| `/api/admin/**` | 운영자 전용 — 카드 · 소식 · 신고 처리함 · 이용 제한 |
+| `/api/admin/**` | 운영자 전용 — 대시보드 · 회원 · 카드 · 소식 · 신고 처리함 · 이용 제한 |
 
 <br/>
 
@@ -126,13 +136,14 @@ flowchart LR
 src/main/java/com/dangdang
 ├── domain/                 # 도메인별로 나눔 (controller · service · repository · entity · dto · exception)
 │   ├── auth/ · user/
-│   ├── criteria/ · record/ · meal/ · food/ · myfood/ · mealplan/ · reading/
+│   ├── criteria/ · record/ · reading/ · insulin/
+│   ├── meal/ · food/ · myfood/ · mealplan/
 │   ├── reminder/           #   + scheduler (측정 알림 발송)
 │   ├── push/ · notification/   #   + 웹 푸시 · SSE
 │   ├── caresite/ · visit/ · pregnancy/ · postpartum/
-│   ├── chat/
+│   ├── chat/ · shop/
 │   ├── post/ · comment/ · community/ · report/
-│   └── card/ · announcement/
+│   └── card/ · announcement/ · admin/
 └── global/
     ├── ai/                 # AI 서버 호출 · 동의 · 하루 횟수 (AiGuard)
     ├── common/             # BaseResponse, BaseTimeEntity
@@ -201,6 +212,7 @@ docker compose -f docker/docker-compose.local.yml up -d
 | 카드 이미지 | `CARD_IMAGE_STORAGE` `S3_BUCKET` `S3_REGION` `S3_PUBLIC_BASE_URL` `AWS_ACCESS_KEY_ID` `AWS_SECRET_ACCESS_KEY` |
 | 외부 API | `HIRA_SERVICE_KEY` `HIRA_SYNC_ENABLED` `MFDS_SERVICE_KEY` `FOOD_SYNC_ENABLED` |
 | 프론트 연결 | `FRONT_BASE_URL` `CORS_ALLOWED_ORIGINS` |
+| 운영자 화면 | `CORS_ADMIN_ALLOWED_ORIGINS` `ADMIN_ALLOWED_IPS` |
 
 <br/>
 
