@@ -159,6 +159,35 @@ class FoodFlowTest {
     }
 
     @Test
+    void 카탈로그_동의어도_양방향으로_찾는다() throws Exception {
+        // Phase 2에서 실제 DB와 대조·안전검증한 대표 쌍 (외래어 표기·방언·오타). canonical은 DB 다수형
+        String[][] pairs = {
+                {"소세지", "소시지"}, {"케익", "케이크"}, {"쥬스", "주스"}, {"라테", "라떼"},
+                {"육계장", "육개장"}, {"아구", "아귀"}, {"도마도", "토마토"}, {"바게뜨", "바게트"},
+                {"캐러멜", "카라멜"}, {"요구르트", "요거트"}, {"스트로베리", "딸기"},
+        };
+        for (String[] p : pairs) {
+            String variant = search(p[0]);
+            String canonical = search(p[1]);
+            int cTotal = com.jayway.jsonpath.JsonPath.read(canonical, "$.data.totalElements");
+            int vTotal = com.jayway.jsonpath.JsonPath.read(variant, "$.data.totalElements");
+            assertThat(cTotal).as("표준형 %s 결과", p[1]).isGreaterThan(0);
+            assertThat(vTotal).as("%s = %s 결과 수", p[0], p[1]).isEqualTo(cTotal);
+        }
+    }
+
+    @Test
+    void 제외한_위험_변형은_엉뚱하게_오염되지_않는다() throws Exception {
+        // 커리→카레는 '치커리'(chicory)에 박혀서 제외함. 치커리 음식이 그대로 검색돼야 함(치카레로 안 바뀜)
+        String chicory = search("치커리");
+        assertThat((int) com.jayway.jsonpath.JsonPath.read(chicory, "$.data.totalElements")).isGreaterThan(0);
+        assertThat(chicory).contains("치커리");
+        // 피치→복숭아도 '크리스피치즈'에 박혀서 제외함. 크리스피 음식이 그대로 검색돼야 함
+        String crispy = search("크리스피");
+        assertThat((int) com.jayway.jsonpath.JsonPath.read(crispy, "$.data.totalElements")).isGreaterThan(0);
+    }
+
+    @Test
     void 동의어는_복합명과_띄어쓰기에도_적용된다() throws Exception {
         // 식약처 이름은 "라면_달걀"(종류_재료). "계란 라면"(동의어 + 띄어쓰기 + 순서 바꿈)으로도 찾아야 함
         String spaced = search("계란 라면");
