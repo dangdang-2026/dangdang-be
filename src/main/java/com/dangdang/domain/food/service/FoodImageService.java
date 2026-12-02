@@ -36,7 +36,8 @@ import java.util.stream.IntStream;
 public class FoodImageService {
 
     static final long MAX_IMAGE_BYTES = 10L * 1024 * 1024;   // AI 서버가 받는 최대 크기 10MB
-    static final double MIN_CONFIDENCE = 0.7;                // 1등이 이보다 낮으면 「이름으로 적기」 (명세 2026-11-14 기준)
+    static final double MIN_CONFIDENCE = 0.7;                // 통째 사진: 1등이 이보다 낮으면 「이름으로 적기」 (명세 2026-11-14 기준)
+    static final double MIN_CONFIDENCE_CROP = 0.45;          // 잘린 그릇: 잘라서 분류하면 확신도가 낮게 나와(dangdang-ai) 더 낮은 기준 (#247)
     private static final int MAX_CANDIDATES = 3;             // 돌려줄 후보 수
     private static final int FOODS_PER_CANDIDATE = 3;        // 후보 하나에 붙일 식약처 음식 수
     static final int MAX_ITEMS = 6;                           // 한상 사진에서 돌려줄 최대 음식 수 (AI 순서대로 앞에서부터)
@@ -119,7 +120,9 @@ public class FoodImageService {
     private FoodImageAnalysisResponse.Item toItem(FoodImageClient.Item aiItem, Map<String, List<FoodResponse>> searched) {
         FoodImageAnalysisResponse.Box box = cleanBox(aiItem.box());
         List<FoodImageClient.Candidate> candidates = cleanUp(aiItem.candidates());
-        if (candidates.isEmpty() || candidates.get(0).confidence() < MIN_CONFIDENCE) {
+        // 잘린 그릇(box != null)은 통째 사진보다 확신도가 낮게 나와서 더 낮은 기준으로 본다 (#247)
+        double minConfidence = box != null ? MIN_CONFIDENCE_CROP : MIN_CONFIDENCE;
+        if (candidates.isEmpty() || candidates.get(0).confidence() < minConfidence) {
             return FoodImageAnalysisResponse.Item.of(box, true, List.of());
         }
         return FoodImageAnalysisResponse.Item.of(box, false, candidates.stream()
