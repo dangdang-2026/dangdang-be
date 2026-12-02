@@ -21,6 +21,9 @@ public interface ReadingRepository extends JpaRepository<Reading, Long> {
     // 하나 찾기: 이 id + 내 것 + 삭제 안 된 것만 (아니면 Optional.empty)
     Optional<Reading> findByIdAndUserIdAndDeletedAtIsNull(Long id, Long userId);
 
+    // 같은 등록 번호로 이미 저장한 살아 있는 기록 (#230, uq_readings_client_request와 같은 칸). 재시도 중복 방지
+    Optional<Reading> findByUserIdAndClientRequestIdAndDeletedAtIsNull(Long userId, String clientRequestId);
+
     // 목록 한 페이지: 내 것 + 삭제 안 됨 + from 이후 + 커서(cursorAt, cursorId)보다 과거. 최신순
     // 첫 페이지는 cursorAt = 기간 끝(to 다음 날 0시), cursorId = 0 으로 부름 (null 안 씀. 0이라 기간 끝 시각과 딱 같은 기록은 빠짐)
     // 병원 기준도 같이 가져옴 (응답의 목표 판정 targetValue·aboveTarget용)
