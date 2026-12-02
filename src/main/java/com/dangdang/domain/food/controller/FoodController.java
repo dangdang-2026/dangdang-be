@@ -7,6 +7,7 @@ import com.dangdang.domain.food.dto.response.FoodResponse;
 import com.dangdang.domain.food.service.FoodHistoryService;
 import com.dangdang.domain.food.service.FoodImageService;
 import com.dangdang.domain.food.service.FoodService;
+import com.dangdang.domain.food.service.FoodSimilarService;
 import com.dangdang.global.common.BaseResponse;
 import com.dangdang.global.security.AuthPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
@@ -28,6 +29,8 @@ import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.util.List;
+
 @Tag(name = "Food", description = "음식 (식약처 음식 영양성분) API")
 @RestController
 @RequestMapping("/api/foods")
@@ -37,6 +40,7 @@ public class FoodController {
     private final FoodService foodService;
     private final FoodHistoryService foodHistoryService;
     private final FoodImageService foodImageService;
+    private final FoodSimilarService foodSimilarService;
 
     @Operation(
             summary = "[ 사용자 | 토큰 O | 음식 검색 ]",
@@ -63,6 +67,27 @@ public class FoodController {
             @Max(value = 100, message = "size는 1~100이에요.") int size) {
         return ResponseEntity.ok(BaseResponse.success(200, "음식 검색에 성공했습니다.",
                 foodService.search(q.trim(), page, size)));
+    }
+
+    @Operation(
+            summary = "[ 사용자 | 토큰 O | 비슷한 음식 검색 (글자 검색 0건일 때) ]",
+            description =
+                    """
+                    **Parameters** q(필수, 1~100자, 찾으려던 음식 이름), size(기본 5, 1~20)
+                    **Returns** 이름 뜻이 가까운 식약처 음식 목록 (검색 결과 items와 같은 FoodResponse 모양). 가까운 게 없거나 AI 서버가 안 되면 [].
+                    글자 검색(GET /api/foods)이 0건일 때만 쓰는 보조 검색. 뜻이 가까운 음식을 벡터로 찾아 붙임(동의어·표기 변형은 글자 검색이 이미 처리).
+                    매 타이핑마다 부르지 말고 글자 검색이 0건일 때만 호출(AI 임베딩 왕복이 있음). q가 비었거나 100자를 넘거나 size가 범위 밖이면 GLOBAL_40001
+                    """)
+    @GetMapping("/similar")
+    public ResponseEntity<BaseResponse<List<FoodResponse>>> similar(
+            @RequestParam
+            @NotBlank(message = "검색어를 입력해 주세요.")
+            @Size(max = 100, message = "검색어는 100자까지예요.") String q,
+            @RequestParam(defaultValue = "5")
+            @Min(value = 1, message = "size는 1~20이에요.")
+            @Max(value = 20, message = "size는 1~20이에요.") int size) {
+        return ResponseEntity.ok(BaseResponse.success(200, "비슷한 음식 검색에 성공했습니다.",
+                foodSimilarService.similar(q.trim(), size)));
     }
 
     @Operation(
