@@ -17,6 +17,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.Instant;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.greaterThan;
 import static org.hamcrest.Matchers.hasItem;
@@ -114,6 +115,38 @@ class FoodFlowTest {
             mvc.perform(get("/api/foods").cookie(access).param("q", c[0]))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.items[*].foodCode", hasItem(c[1])));
+        }
+    }
+
+    // 검색해서 응답 본문(JSON 문자열)을 돌려줌
+    private String search(String q) throws Exception {
+        return mvc.perform(get("/api/foods").cookie(access).param("q", q))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+    }
+
+    @Test
+    void 동의어_표기_변형도_표준형과_같은_결과를_준다() throws Exception {
+        // {사용자가 치는 변형, 표준형}. 검색어·저장 이름을 같은 표준형으로 맞춰 양방향으로 찾음 (#239)
+        // 자장/짜장은 DB에 둘 다 있어 어느 쪽을 쳐도 합쳐서 나옴
+        String[][] pairs = {
+                {"계란말이", "달걀말이"},
+                {"오뎅", "어묵"},
+                {"돈까스", "돈가스"},
+                {"순댓국", "순대국"},
+                {"육계장", "육개장"},
+                {"자장", "짜장"},
+        };
+        for (String[] p : pairs) {
+            String variant = search(p[0]);
+            String canonical = search(p[1]);
+            int cTotal = com.jayway.jsonpath.JsonPath.read(canonical, "$.data.totalElements");
+            int vTotal = com.jayway.jsonpath.JsonPath.read(variant, "$.data.totalElements");
+            assertThat(cTotal).as("표준형 %s 결과", p[1]).isGreaterThan(0);
+            assertThat(vTotal).as("%s = %s 결과 수", p[0], p[1]).isEqualTo(cTotal);
+            assertThat((String) com.jayway.jsonpath.JsonPath.read(variant, "$.data.items[0].foodCode"))
+                    .as("%s = %s 1순위", p[0], p[1])
+                    .isEqualTo(com.jayway.jsonpath.JsonPath.read(canonical, "$.data.items[0].foodCode"));
         }
     }
 
