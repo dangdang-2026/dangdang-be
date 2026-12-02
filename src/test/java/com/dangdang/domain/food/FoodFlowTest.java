@@ -17,6 +17,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.Instant;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.greaterThan;
 import static org.hamcrest.Matchers.hasItem;
@@ -115,6 +116,50 @@ class FoodFlowTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.items[*].foodCode", hasItem(c[1])));
         }
+    }
+
+    // 검색해서 응답 본문(JSON 문자열)을 돌려줌
+    private String search(String q) throws Exception {
+        return mvc.perform(get("/api/foods").cookie(access).param("q", q))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+    }
+
+    @Test
+    void 동의어_표기_오타도_표준형과_같은_결과를_준다() throws Exception {
+        // food_synonyms 테이블(variant→canonical)로 검색어·저장 이름을 같은 표준형에 맞춰 양방향으로 찾음 (#244)
+        // 동의어(계란/달걀, 오뎅/어묵) + 체계적 표기(돈까스, 순댓국, 자장/짜장) + 흔한 오타(찌게/찌개)
+        String[][] pairs = {
+                {"계란말이", "달걀말이"},
+                {"오뎅", "어묵"},
+                {"돈까스", "돈가스"},
+                {"순댓국", "순대국"},
+                {"자장", "짜장"},
+                {"김치찌게", "김치찌개"},
+        };
+        for (String[] p : pairs) {
+            String variant = search(p[0]);
+            String canonical = search(p[1]);
+            int cTotal = com.jayway.jsonpath.JsonPath.read(canonical, "$.data.totalElements");
+            int vTotal = com.jayway.jsonpath.JsonPath.read(variant, "$.data.totalElements");
+            assertThat(cTotal).as("표준형 %s 결과", p[1]).isGreaterThan(0);
+            assertThat(vTotal).as("%s = %s 결과 수", p[0], p[1]).isEqualTo(cTotal);
+            assertThat((String) com.jayway.jsonpath.JsonPath.read(variant, "$.data.items[0].foodCode"))
+                    .as("%s = %s 1순위", p[0], p[1])
+                    .isEqualTo(com.jayway.jsonpath.JsonPath.read(canonical, "$.data.items[0].foodCode"));
+        }
+    }
+
+    @Test
+    void 동의어는_복합명과_띄어쓰기에도_적용된다() throws Exception {
+        // 식약처 이름은 "라면_달걀"(종류_재료). "계란 라면"(동의어 + 띄어쓰기 + 순서 바꿈)으로도 찾아야 함
+        String spaced = search("계란 라면");
+        String canonical = search("달걀라면");
+        assertThat((int) com.jayway.jsonpath.JsonPath.read(spaced, "$.data.totalElements")).isGreaterThan(0);
+        assertThat((int) com.jayway.jsonpath.JsonPath.read(spaced, "$.data.totalElements"))
+                .isEqualTo(com.jayway.jsonpath.JsonPath.read(canonical, "$.data.totalElements"));
+        assertThat((String) com.jayway.jsonpath.JsonPath.read(spaced, "$.data.items[*].name").toString())
+                .contains("라면_달걀");
     }
 
     @Test

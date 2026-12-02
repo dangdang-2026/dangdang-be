@@ -27,7 +27,7 @@ public class FoodSyncRepository {
     // 기준량(g/ml)도 같다. 빈 값으로 오면 우리 값을 두고, 새로 넣는 줄만 g로 넣는다
     //   EXCLUDED에는 g로 바꾼 값이 들어가서 받은 그대로의 값을 15, 16번에 한 번 더 넣는다
     // 이름이 바뀐 줄은 이름 벡터를 비운다 → FoodEmbeddingFiller가 새 이름으로 다시 채움
-    // search_name은 생성 열이라 이름이 바뀌면 알아서 다시 계산된다
+    // search_name·rep_norm은 트리거(trg_food_fill_search)가 이름·대표식품명이 바뀔 때 알아서 다시 계산한다 (#244)
     private static final String UPSERT = """
             INSERT INTO foods (food_code, name, rep_name, category, origin, maker, base_unit, serving_amount,
                                kcal, carb_g, sugar_g, protein_g, fat_g, source_version)
