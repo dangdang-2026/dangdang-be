@@ -77,6 +77,9 @@ public class Reading extends BaseTimeEntity {
 
     private Instant deletedAt;               // null = 살아 있음, 값 있음 = 삭제됨
 
+    @Column(length = 64)
+    private String clientRequestId;          // 앱이 등록마다 정한 번호 (선택, #230). 같은 번호면 새로 안 만들고 기존 기록을 돌려줌
+
     // 고칠 때마다 1씩 오름. 두 곳에서 같은 기록을 동시에 고치면 나중에 쓰는 쪽이 실패함 (처음 값·고친 시각이 덮이지 않게)
     @Version
     @Column(nullable = false)
@@ -97,6 +100,12 @@ public class Reading extends BaseTimeEntity {
         r.meterLimit = meterLimit;
         r.enteredLate = Duration.between(measuredAt, now).compareTo(LATE_AFTER) > 0;
         return r;
+    }
+
+    // 등록 번호를 붙임 (선택, #230). null이면 안 붙임. of 뒤에 이어서 부름
+    public Reading forRequest(String clientRequestId) {
+        this.clientRequestId = clientRequestId;
+        return this;
     }
 
     // 수정. null로 온 칸은 그대로 둠. 실제로 바뀐 칸이 있을 때만 고친 시각(editedAt)을 적음

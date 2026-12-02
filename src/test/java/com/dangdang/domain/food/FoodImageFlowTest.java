@@ -343,6 +343,28 @@ class FoodImageFlowTest {
     }
 
     @Test
+    void 잘린_그릇은_통째_사진보다_낮은_기준으로_본다() throws Exception {
+        // 그릇을 잘라 분류하면 확신도가 낮게 나와서(dangdang-ai) 통째(0.7)보다 낮은 기준(0.45)을 쓴다 (#247)
+        // 같은 0.5라도 잘린 그릇(box 있음)은 통과, 통째 후보(box null)는 「이름으로 적기」
+        given(foodImageClient.candidates(any(), any(), any())).willReturn(new FoodImageClient.Result(
+                List.of(new Candidate("김치찌개", 0.5)),   // 통째 후보 0.5 → 0.7 미만이라 예전 candidates 칸은 fallback
+                List.of(new FoodImageClient.Item(new FoodImageClient.Box(0.05, 0.1, 0.4, 0.3),
+                                List.of(new Candidate("계란말이", 0.5))),   // 잘린 그릇 0.5 → 0.45 이상이라 통과
+                        new FoodImageClient.Item(new FoodImageClient.Box(0.5, 0.1, 0.4, 0.3),
+                                List.of(new Candidate("계란말이", 0.44))),   // 잘린 그릇 0.44 → 0.45 미만이라 이름으로 적기
+                        new FoodImageClient.Item(new FoodImageClient.Box(0.3, 0.6, 0.3, 0.3),
+                                List.of(new Candidate("김밥", 0.95))))));
+
+        analyze(PHOTO)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items", hasSize(3)))
+                .andExpect(jsonPath("$.data.items[0].fallback").value(false))   // 0.5 통과
+                .andExpect(jsonPath("$.data.items[0].candidates[0].name").value("계란말이"))
+                .andExpect(jsonPath("$.data.items[1].fallback").value(true))    // 0.44 미달
+                .andExpect(jsonPath("$.data.items[1].candidates", hasSize(0)));
+    }
+
+    @Test
     void 위치가_틀리면_위치만_빼고_음식은_6개까지() throws Exception {
         List<FoodImageClient.Item> many = new java.util.ArrayList<>();
         many.add(new FoodImageClient.Item(new FoodImageClient.Box(0.8, 0.1, 0.5, 0.2), List.of(new Candidate("김밥", 0.9))));   // 오른쪽으로 넘침

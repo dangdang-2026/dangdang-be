@@ -106,22 +106,21 @@
 <div align="center">
 
 **Language · Framework**<br/>
-<img src="https://skillicons.dev/icons?i=java,spring&theme=light" height="40" alt="Java, Spring Boot" /><br/>
-<sub>Java 21 · Spring Boot 4.1 · Spring MVC</sub>
+<img src="https://img.shields.io/badge/Java_21-007396?style=for-the-badge&logo=openjdk&logoColor=white" height="28" alt="Java 21" /> <img src="https://img.shields.io/badge/Spring_Boot_4.1-6DB33F?style=for-the-badge&logo=springboot&logoColor=white" height="28" alt="Spring Boot" /> <img src="https://img.shields.io/badge/Spring_MVC-6DB33F?style=for-the-badge&logo=spring&logoColor=white" height="28" alt="Spring MVC" />
 
 **Data · Cache**<br/>
-<img src="https://skillicons.dev/icons?i=postgres,redis&theme=light" height="40" alt="PostgreSQL, Redis" /><br/>
-<sub>Spring Data JPA · PostgreSQL 16 (pgvector) · Flyway · Redis 7</sub>
+<img src="https://img.shields.io/badge/PostgreSQL_16-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" height="28" alt="PostgreSQL" /> <img src="https://img.shields.io/badge/pgvector-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" height="28" alt="pgvector" /> <img src="https://img.shields.io/badge/Redis_7-FF4438?style=for-the-badge&logo=redis&logoColor=white" height="28" alt="Redis" /> <img src="https://img.shields.io/badge/Flyway-CC0200?style=for-the-badge&logo=flyway&logoColor=white" height="28" alt="Flyway" /> <img src="https://img.shields.io/badge/Spring_Data_JPA-6DB33F?style=for-the-badge&logo=spring&logoColor=white" height="28" alt="Spring Data JPA" />
 
 **Security · 알림**<br/>
-<sub>Spring Security · JWT (jjwt) · Web Push (VAPID) · SSE · Spring Mail · `@Scheduled` · ShedLock</sub>
+<img src="https://img.shields.io/badge/Spring_Security-6DB33F?style=for-the-badge&logo=springsecurity&logoColor=white" height="28" alt="Spring Security" /> <img src="https://img.shields.io/badge/JWT-000000?style=for-the-badge&logo=jsonwebtokens&logoColor=white" height="28" alt="JWT" /><br/>
+<sub>Web Push (VAPID) · SSE · Spring Mail · `@Scheduled` · ShedLock</sub>
 
 **외부 연동 · 문서**<br/>
-<sub>Kakao 로그인 · 심평원 병원정보 · 식약처 음식 DB · springdoc-openapi (Swagger) · Actuator · Dozzle</sub>
+<img src="https://img.shields.io/badge/Kakao_로그인-FFCD00?style=for-the-badge&logo=kakaotalk&logoColor=191919" height="28" alt="Kakao" /> <img src="https://img.shields.io/badge/Swagger-85EA2D?style=for-the-badge&logo=swagger&logoColor=191919" height="28" alt="Swagger" /><br/>
+<sub>심평원 병원정보 · 식약처 음식 DB · Actuator · Dozzle</sub>
 
 **Build · Infra**<br/>
-<img src="https://skillicons.dev/icons?i=gradle,docker,githubactions,nginx&theme=light" height="40" alt="Gradle, Docker, GitHub Actions, Nginx" /><br/>
-<sub>Gradle · Docker Compose · Docker Hub · GitHub Actions · Nginx</sub>
+<img src="https://img.shields.io/badge/Gradle-02303A?style=for-the-badge&logo=gradle&logoColor=white" height="28" alt="Gradle" /> <img src="https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white" height="28" alt="Docker" /> <img src="https://img.shields.io/badge/GitHub_Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white" height="28" alt="GitHub Actions" /> <img src="https://img.shields.io/badge/Nginx-009639?style=for-the-badge&logo=nginx&logoColor=white" height="28" alt="Nginx" />
 
 </div>
 

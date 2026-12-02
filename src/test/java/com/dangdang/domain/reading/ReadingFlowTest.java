@@ -106,6 +106,82 @@ class ReadingFlowTest {
                 .andExpect(jsonPath("$.data.enteredLate").value(true));
     }
 
+    // ---------- 등록 멱등키 (#230) ----------
+
+    // clientRequestId를 붙여 등록. 저장된(또는 되돌려받은) readingId를 돌려줌 (201 기대)
+    private long createWithKey(int value, Instant measuredAt, String clientRequestId) throws Exception {
+        String body = mvc.perform(post("/api/readings").cookie(access).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"value\":" + value + ",\"measuredAt\":\"" + measuredAt
+                                + "\",\"readingType\":\"FASTING\",\"clientRequestId\":\"" + clientRequestId + "\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return ((Number) JsonPath.read(body, "$.data.readingId")).longValue();
+    }
+
+    @Test
+    void 같은_등록번호로_다시_보내면_중복_없이_처음_기록을_돌려준다() throws Exception {
+        Instant at = Instant.now();
+        long firstId = createWithKey(95, at, "dev-1");
+
+        // 같은 번호로 재시도 — 값이 달라도 새로 만들지 않고 처음 저장한 기록을 그대로 돌려줌
+        mvc.perform(post("/api/readings").cookie(access).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"value\":180,\"measuredAt\":\"" + at
+                                + "\",\"readingType\":\"FASTING\",\"clientRequestId\":\"dev-1\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.readingId").value((int) firstId))
+                .andExpect(jsonPath("$.data.value").value(95));   // 처음 값 그대로 (재시도 본문은 무시)
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM readings", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void 다른_등록번호면_각각_새로_저장된다() throws Exception {
+        Instant at = Instant.now();
+        long a = createWithKey(92, at, "dev-A");
+        long b = createWithKey(130, at, "dev-B");
+        assertThat(a).isNotEqualTo(b);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM readings", Integer.class)).isEqualTo(2);
+    }
+
+    @Test
+    void 등록번호가_없으면_매번_새로_저장된다() throws Exception {
+        Instant at = Instant.now();
+        mvc.perform(post("/api/readings").cookie(access).contentType(MediaType.APPLICATION_JSON)
+                .content(readingJson(90, at, "FASTING"))).andExpect(status().isCreated());
+        mvc.perform(post("/api/readings").cookie(access).contentType(MediaType.APPLICATION_JSON)
+                .content(readingJson(90, at, "FASTING"))).andExpect(status().isCreated());
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM readings", Integer.class)).isEqualTo(2);
+    }
+
+    @Test
+    void 지운_뒤_같은_등록번호로_다시_보내면_새로_저장된다() throws Exception {
+        Instant at = Instant.now();
+        long firstId = createWithKey(95, at, "dev-1");
+        mvc.perform(delete("/api/readings/" + firstId).cookie(access)).andExpect(status().isOk());
+
+        long secondId = createWithKey(100, at, "dev-1");   // 살아 있는 기록이 없어 새로 저장
+        assertThat(secondId).isNotEqualTo(firstId);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM readings WHERE deleted_at IS NULL",
+                Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void 지운_뒤_같은_등록번호로_재등록한_상태에서_처음_기록을_되돌리면_409() throws Exception {
+        Instant at = Instant.now();
+        long firstId = createWithKey(95, at, "dev-1");
+        mvc.perform(delete("/api/readings/" + firstId).cookie(access)).andExpect(status().isOk());
+        createWithKey(100, at, "dev-1");   // 같은 번호로 새 기록을 저장해 둠 (살아 있음)
+
+        // 처음 기록을 되돌리면 (user_id, dev-1) 살아 있는 줄이 둘이 돼 uq_readings_client_request에 걸림 → 500 아니라 409
+        mvc.perform(post("/api/readings/" + firstId + "/restore").cookie(access))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("READING_40905"));
+
+        // 걸린 트랜잭션은 롤백 — 지운 기록은 지운 채, 새 기록만 살아 있음 (데이터 안 깨짐)
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM readings WHERE deleted_at IS NULL",
+                Integer.class)).isEqualTo(1);
+    }
+
     @Test
     void 범위_밖이거나_미래_시각이면_400() throws Exception {
         for (String body : List.of(
