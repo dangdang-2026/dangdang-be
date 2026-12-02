@@ -110,13 +110,15 @@
 <sub>Java 21 · Spring Boot 4.1 · Spring MVC</sub>
 
 **Data · Cache**<br/>
-<img src="https://skillicons.dev/icons?i=postgres,redis&theme=light" height="40" alt="PostgreSQL, Redis" /><br/>
+<img src="https://skillicons.dev/icons?i=postgres,redis&theme=light" height="40" alt="PostgreSQL, Redis" />&nbsp;<img src="https://cdn.simple-icons.org/flyway/CC0200" height="34" alt="Flyway" /><br/>
 <sub>Spring Data JPA · PostgreSQL 16 (pgvector) · Flyway · Redis 7</sub>
 
 **Security · 알림**<br/>
+<img src="https://cdn.simple-icons.org/springsecurity/6DB33F" height="34" alt="Spring Security" />&nbsp;&nbsp;<img src="https://cdn.simple-icons.org/jsonwebtokens/000000" height="34" alt="JWT" /><br/>
 <sub>Spring Security · JWT (jjwt) · Web Push (VAPID) · SSE · Spring Mail · `@Scheduled` · ShedLock</sub>
 
 **외부 연동 · 문서**<br/>
+<img src="https://cdn.simple-icons.org/kakaotalk/FFCD00" height="34" alt="Kakao" />&nbsp;&nbsp;<img src="https://cdn.simple-icons.org/swagger/85EA2D" height="34" alt="Swagger" /><br/>
 <sub>Kakao 로그인 · 심평원 병원정보 · 식약처 음식 DB · springdoc-openapi (Swagger) · Actuator · Dozzle</sub>
 
 **Build · Infra**<br/>
