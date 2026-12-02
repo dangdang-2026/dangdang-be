@@ -34,7 +34,7 @@
 
 ## 🏗️ 구조
 
-<img src="docs/architecture.png" width="100%" alt="당당 서비스 아키텍처 — 클라이언트(React PWA), Nginx, KT Cloud 위의 Spring Boot·FastAPI AI·PostgreSQL+pgvector·Redis·Docker, 외부 API 연동, 공공데이터 ETL, CI/CD, DB 백업" />
+<img src="docs/backend-flow.png" width="100%" alt="당당 백엔드 흐름도 — 클라이언트(React PWA) → Nginx → Spring Boot, 그리고 PostgreSQL(pgvector)·Redis·FastAPI AI 서버(내부망)·Kakao 로그인·메일·공공데이터(심평원·식약처) 연동" />
 
 | 부분 | 어떻게 |
 |---|---|
