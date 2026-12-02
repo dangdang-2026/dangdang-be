@@ -16,6 +16,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.Instant;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.everyItem;
@@ -174,6 +175,29 @@ class FoodFlowTest {
             assertThat(cTotal).as("표준형 %s 결과", p[1]).isGreaterThan(0);
             assertThat(vTotal).as("%s = %s 결과 수", p[0], p[1]).isEqualTo(cTotal);
         }
+    }
+
+    @Test
+    void 관련음식은_정확_결과_뒤에_낮은_순위로_섞인다() throws Exception {
+        // 파스타 검색 → 파스타 음식(정확)이 먼저, 스파게티(관련)도 아래에 같이 나옴. 병합(정규화)은 아님 — 방식 A (#244 Phase 3)
+        String pasta = mvc.perform(get("/api/foods").cookie(access).param("q", "파스타").param("size", "100"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        // 1순위는 정확 매치(이름에 파스타)
+        assertThat((String) com.jayway.jsonpath.JsonPath.read(pasta, "$.data.items[0].name")).contains("파스타");
+        // 관련 확장으로 스파게티만 있는 음식(스파게티_미트볼, 이름에 파스타 없음)도 결과에 포함됨
+        String codes = com.jayway.jsonpath.JsonPath.read(pasta, "$.data.items[*].foodCode").toString();
+        assertThat(codes).as("관련 음식(스파게티_미트볼) 포함").contains("D103-161220000-0001");
+        // 정확(27) + 관련(스파게티만 48)이 합쳐져 정확만 있을 때보다 많음
+        assertThat((int) com.jayway.jsonpath.JsonPath.read(pasta, "$.data.totalElements")).isGreaterThan(27);
+        // 정확(이름에 파스타)이 전부 먼저, 관련(파스타 없음)이 전부 뒤 — 두 블록이 안 섞임
+        List<String> names = com.jayway.jsonpath.JsonPath.read(pasta, "$.data.items[*].name");
+        int firstRelated = -1;
+        for (int i = 0; i < names.size(); i++) {
+            if (!names.get(i).contains("파스타")) { firstRelated = i; break; }
+        }
+        assertThat(firstRelated).as("정확 매치가 앞에 존재").isGreaterThan(0);
+        assertThat(names.subList(firstRelated, names.size())).as("경계 뒤는 전부 관련(파스타 없음)")
+                .noneMatch(n -> n.contains("파스타"));
     }
 
     @Test
