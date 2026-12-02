@@ -39,7 +39,8 @@ public class ReadingController {
             summary = "[ 사용자 | 토큰 O | 혈당 기록 등록 ]",
             description =
                     """
-                    **Parameters** value(20~600) 또는 meterLimit(HI·LO, 혈당계에 숫자 대신 뜬 글자) 중 하나, measuredAt(잰 시각, 필수), readingType(FASTING/POST_MEAL/OTHER, 필수), slot(선택), mealId(어떤 식사의 식후 혈당인지, 선택)
+                    **Parameters** value(20~600) 또는 meterLimit(HI·LO, 혈당계에 숫자 대신 뜬 글자) 중 하나, measuredAt(잰 시각, 필수), readingType(FASTING/POST_MEAL/OTHER, 필수), slot(선택), mealId(어떤 식사의 식후 혈당인지, 선택), clientRequestId(등록 번호, 선택)
+                    같은 clientRequestId로 다시 보내면 새로 만들지 않고 이미 저장한 기록을 그대로 돌려줌(재시도 중복 방지, 응답 본문·상태코드는 처음 저장 때와 같음). 지운 기록은 셈에서 빠져, 지운 뒤 같은 번호면 새로 저장됨
                     **Returns** 저장된 기록. 잰 날짜의 병원 기준이 자동으로 붙고(없으면 빈 기준), 30분 넘게 늦게 적으면 enteredLate=true.
                     HI는 value 600, LO는 value 20으로 같이 저장되고 meterLimit에 HI·LO가 옴.
                     판정 칸: targetValue(잴 때 목표, 없으면 null)·aboveTarget(목표 이상이면 true, 목표가 없으면 null)·belowLow(70 미만)·expectedAt(재야 할 시각, 식후만)·timing(EARLY·ON_TIME·LATE)·originalValue·originalMeterLimit·editedAt(등록 땐 null).

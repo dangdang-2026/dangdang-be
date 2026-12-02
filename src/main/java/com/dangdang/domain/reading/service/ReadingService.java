@@ -23,15 +23,19 @@ import com.dangdang.global.common.UndoWindow;
 import com.dangdang.global.common.UpdatedAtCheck;
 import com.dangdang.global.exception.CustomException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Limit;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -46,23 +50,41 @@ public class ReadingService {
     private final Clock clock;
     private final SensitiveConsentGuard sensitiveConsentGuard;
     private final ExpectedTimeResolver expectedTimeResolver;
+    private final TransactionTemplate transactionTemplate;
 
     private static final int MAX_PAGE_SIZE = 100;
 
     // 등록 — 잰 날짜(한국)에 적용 중이던 병원 기준을 붙여서 저장. 숫자와 HI·LO 중 하나만
-    @Transactional
+    // clientRequestId = 앱이 등록마다 정한 번호 (선택, #230). 같은 번호로 이미 저장했으면 새로 만들지 않고 그 기록을 돌려줌
+    //   (응답 유실 뒤 재시도·오프라인 저장 큐 대비). 저장 자체는 트랜잭션 하나로 묶어야 해서(식사 줄 잠금·알림 끝 처리),
+    //   바깥은 트랜잭션 없이 두고 TransactionTemplate으로 묶는다 — 번호가 겹쳐 저장이 롤백돼도 같은 트랜잭션에서 되읽지 않게 (챗봇 #198과 같은 패턴)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ReadingResponse create(Long userId, ReadingCreateRequest req) {
-        sensitiveConsentGuard.require(userId);   // 건강정보 동의가 없으면 403
         if (!req.hasOneValue()) {
             throw new CustomException(ReadingErrorCode.VALUE_OR_METER_LIMIT);
         }
+        Optional<ReadingResponse> replay = replay(userId, req.clientRequestId());   // 번호 없으면 empty → 새로 저장
+        if (replay.isPresent()) {
+            return replay.get();
+        }
+        try {
+            return transactionTemplate.execute(status -> doCreate(userId, req));
+        } catch (DataIntegrityViolationException e) {
+            // 같은 번호의 등록이 거의 동시에 와서 앞 요청이 먼저 저장 → 그 기록을 돌려줌 (uq_readings_client_request)
+            return replay(userId, req.clientRequestId()).orElseThrow(() -> e);
+        }
+    }
+
+    // 실제 저장 — 식사 줄 잠금·기준 붙이기·알림 끝 처리를 한 트랜잭션에서 (TransactionTemplate 안에서 돈다)
+    private ReadingResponse doCreate(Long userId, ReadingCreateRequest req) {
+        sensitiveConsentGuard.require(userId);   // 건강정보 동의가 없으면 403
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new CustomException(UserErrorCode.USER_NOT_FOUND));
         Meal meal = mealIfMine(userId, req.mealId());   // 식후 시각 확인·재야 할 시각에 그대로 씀 (또 조회하지 않게)
         CriteriaVersion criteria = criteriaService.onDateOrEmpty(userId, KoreanTime.dateOf(req.measuredAt()));
         Reading reading = Reading.of(
                 user, criteria, req.readingType(), req.slot(), req.measuredAt(), req.valueToSave(),
-                req.meterLimit(), req.mealId(), clock.instant());
+                req.meterLimit(), req.mealId(), clock.instant()).forRequest(req.clientRequestId());
         checkMeasuredAfterMeal(reading, meal);   // 저장 전에 (G-10)
         Reading saved = readingRepository.save(reading);
         if (saved.getMealId() != null) {   // 식후 혈당을 쟀으니 그 식사의 "재세요" 알림은 끝 처리
@@ -72,6 +94,18 @@ public class ReadingService {
         }
         // 알림 끝 처리 뒤에 구해서, 방금 끝낸 알림의 예정 시각이 재야 할 시각 1순위로 잡힘 (G-07 「늦게 잰 기록」)
         return ReadingResponse.of(saved, expectedTimeResolver.expectedAtOf(userId, saved, meal));
+    }
+
+    // 같은 등록 번호로 이미 저장한 살아 있는 기록이 있으면 그 응답 (없거나 번호가 null이면 empty → 새로 저장) (#230)
+    // expectedAtOf·판정 칸이 criteriaVersion 등 연관을 읽어 트랜잭션이 필요해서 TransactionTemplate 안에서 만든다
+    private Optional<ReadingResponse> replay(Long userId, String clientRequestId) {
+        if (clientRequestId == null) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(transactionTemplate.execute(status ->
+                readingRepository.findByUserIdAndClientRequestIdAndDeletedAtIsNull(userId, clientRequestId)
+                        .map(r -> ReadingResponse.of(r, expectedTimeResolver.expectedAtOf(userId, r, null)))
+                        .orElse(null)));
     }
 
     // 상세
