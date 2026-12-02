@@ -178,6 +178,21 @@ class FoodFlowTest {
     }
 
     @Test
+    void 생과일_원재료는_가공식품보다_먼저_나온다() throws Exception {
+        // 식약처 원재료 "바나나, 생것" → 동기화가 "바나나_생것"로 넣음 (#252). "바나나" 검색 시 생바나나가 스무디·와플보다 먼저 (#240)
+        // 트리거가 search_name에 "바나나" 단독 토큰을 넣어 정확 토큰 매치가 됨
+        jdbc.update("INSERT INTO foods(food_code,name,rep_name,category,origin,base_unit,serving_amount,kcal,source_version) "
+                + "VALUES('R121-TEST','바나나_생것','바나나','과일류',1,'g',100,80,'2026-01-01')");
+        try {
+            String res = search("바나나");
+            // 생바나나(정확 토큰 '바나나')가 1순위 — 수정 전에는 스무디·와플 뒤로 밀렸음
+            assertThat((String) com.jayway.jsonpath.JsonPath.read(res, "$.data.items[0].foodCode")).isEqualTo("R121-TEST");
+        } finally {
+            jdbc.update("DELETE FROM foods WHERE food_code='R121-TEST'");
+        }
+    }
+
+    @Test
     void 관련음식은_정확_결과_뒤에_낮은_순위로_섞인다() throws Exception {
         // 파스타 검색 → 파스타 음식(정확)이 먼저, 스파게티(관련)도 아래에 같이 나옴. 병합(정규화)은 아님 — 방식 A (#244 Phase 3)
         String pasta = mvc.perform(get("/api/foods").cookie(access).param("q", "파스타").param("size", "100"))

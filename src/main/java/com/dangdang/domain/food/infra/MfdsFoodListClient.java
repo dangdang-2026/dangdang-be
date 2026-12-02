@@ -68,8 +68,8 @@ public class MfdsFoodListClient implements FoodListClient {
         int received = 0;
         for (JsonNode it : items) {
             received++;
-            if (!"D".equals(text(it, "DB_GRP_CM"))) {
-                continue;   // 음식만 (가공식품 P, 원재료 R 등은 버림)
+            if (!keep(it)) {
+                continue;
             }
             Row row = toRow(it);
             if (row != null) {
@@ -79,11 +79,22 @@ public class MfdsFoodListClient implements FoodListClient {
         return new Page(root.path("body").path("totalCount").asInt(0), received, rows);
     }
 
+    // 받을 행: 음식(DB_GRP_CM="D") + 원재료 중 "생것"(R1·R2). 가공식품(P)·가공된 원재료는 버림 (#252)
+    //  - 생과일·생채소·생수산물 등 날것만 받아 "생바나나"도 검색되게 함 (가공식품은 양이 수십만이라 제외)
+    private static boolean keep(JsonNode it) {
+        String grp = text(it, "DB_GRP_CM");
+        if ("D".equals(grp)) {
+            return true;
+        }
+        String name = text(it, "FOOD_NM_KR");
+        return ("R1".equals(grp) || "R2".equals(grp)) && name != null && name.contains("생것");
+    }
+
     // 코드·이름이 없거나 기원이 1~7이 아니면 null (foods 제약에 걸리니 버림)
     // 11-30 기준 기원 8(카페 프랜차이즈 신메뉴 등) 64개가 있다. 8을 받으려면 foods.origin 제약과 검색 순서부터 정해야 해서 지금은 뺀다
     private static Row toRow(JsonNode it) {
         String code = text(it, "FOOD_CD");
-        String name = text(it, "FOOD_NM_KR");
+        String name = rawName(text(it, "FOOD_NM_KR"), text(it, "DB_GRP_CM"));
         Integer origin = origin(text(it, "FOOD_OR_CD"));
         if (code == null || name == null || origin == null) {
             return null;
@@ -105,6 +116,15 @@ public class MfdsFoodListClient implements FoodListClient {
         }
         String s = v.asString().strip();
         return s.isEmpty() || s.equals("-") ? null : s;
+    }
+
+    // 원재료(R1·R2) 이름은 "배, 돌배, 생것"처럼 쉼표로 와서 우리 "_" 체계(종류_재료)로 바꾼다. 음식(D)은 그대로
+    // 이렇게 하면 displayName·search_name·단위 로직이 음식과 똑같이 돌고, "생것"이 맨 끝 조각이 돼 랭킹 보정에 쓰임 (#252)
+    private static String rawName(String name, String grp) {
+        if (name == null || !("R1".equals(grp) || "R2".equals(grp))) {
+            return name;
+        }
+        return name.replace(", ", "_").replace(",", "_").replace(" ", "");
     }
 
     private static Integer origin(String v) {
