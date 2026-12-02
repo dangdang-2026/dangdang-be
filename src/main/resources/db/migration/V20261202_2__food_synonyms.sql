@@ -86,6 +86,8 @@ CREATE TRIGGER trg_food_fill_search
     BEFORE INSERT OR UPDATE OF name, rep_name ON foods
     FOR EACH ROW EXECUTE FUNCTION food_fill_search();
 
--- 6) 백필 — 기존 전 행을 새 규칙으로 재계산 (동의어를 바꾸면 이 UPDATE를 다시 돌리면 됨) -----
+-- 6) 백필 — 기존 전 행을 새 규칙으로 재계산 -----
+-- ⚠️ 동의어를 추가·삭제하면 이 UPDATE를 반드시 다시 돌려야 검색이 대칭이 됨 (Phase 3 관리 API 전까지 수동)
+--    안 돌리면 검색어는 새 표준형으로 정규화되는데 저장된 search_name·rep_norm은 옛 값이라, 변형↔표준형 한쪽만 걸리는 비대칭이 생김
 UPDATE foods SET search_name = food_search_name(name),
                  rep_norm = CASE WHEN rep_name IS NULL THEN NULL ELSE food_normalize(rep_name) END;
