@@ -34,18 +34,7 @@
 
 ## 🏗️ 구조
 
-```mermaid
-flowchart LR
-    FE["Frontend (PWA)<br/>Vercel"] -->|REST · 쿠키 JWT| NG["Nginx<br/>api.dang-dang.site"]
-    NG --> BE["Spring Boot<br/>app-blue / app-green"]
-    BE --> DB[("PostgreSQL 16<br/>+ pgvector")]
-    BE --> R[("Redis 7")]
-    BE -->|Web Push · SSE| FE
-    BE -->|OAuth| K["Kakao"]
-    BE -->|공공데이터| H["심평원 · 식약처"]
-    BE -->|SMTP| M["메일"]
-    BE -.내부망.-> AI["AI 서버<br/>dangdang-ai"]
-```
+<img src="docs/architecture.png" width="100%" alt="당당 서비스 아키텍처 — 클라이언트(React PWA), Nginx, KT Cloud 위의 Spring Boot·FastAPI AI·PostgreSQL+pgvector·Redis·Docker, 외부 API 연동, 공공데이터 ETL, CI/CD, DB 백업" />
 
 | 부분 | 어떻게 |
 |---|---|
@@ -274,10 +263,15 @@ main        배포 브랜치 — 직접 작업하지 않음, Push되면 자동 �
 
 ## 👥 Team
 
+<div align="center">
+
 | <img src="https://avatars.githubusercontent.com/seungminng123" width="90" /> | <img src="https://avatars.githubusercontent.com/dahyun0423" width="90" /> |
 |:---:|:---:|
 | **김승민** · [@seungminng123](https://github.com/seungminng123) | **임다현** · [@dahyun0423](https://github.com/dahyun0423) |
 | Frontend · Backend | PM · AI · Infra |
+| <sub>기록 · 측정 알림<br/>인슐린 기록<br/>진료 리포트<br/>음식 · 식단</sub> | <sub>인증 · 카카오 로그인<br/>당당 상점<br/>커뮤니티 · 소식<br/>운영자 도구</sub> |
+
+</div>
 
 <div align="center">
 
