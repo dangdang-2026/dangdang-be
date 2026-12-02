@@ -203,7 +203,16 @@ public class ReadingService {
         // 붙은 식사 줄부터 잠금 — 식사 지우기·건너뛰기도 같은 줄을 잠가서, 살아 있다고 본 식사가 되돌리는 사이 지워지지 않게
         Long mealId = readingRepository.findByIdAndUserId(readingId, userId).map(Reading::getMealId).orElse(null);
         boolean mealAlive = liveMealOf(userId, mealId) != null;
-        if (readingRepository.restore(readingId, userId, UndoWindow.since(clock.instant())) == 0) {
+        int restored;
+        try {
+            restored = readingRepository.restore(readingId, userId, UndoWindow.since(clock.instant()));
+        } catch (DataIntegrityViolationException e) {
+            // 지운 뒤 같은 등록 번호(client_request_id)로 다시 등록해 둔 기록이 있으면,
+            // deleted_at을 비우는 순간 (user_id, client_request_id) 살아 있는 줄이 둘이 돼 uq_readings_client_request에 걸림 (#230)
+            // 트랜잭션은 롤백되니 데이터는 그대로고, 500 대신 409로 알려 줌
+            throw new CustomException(ReadingErrorCode.RESTORE_DUPLICATE_KEY);
+        }
+        if (restored == 0) {
             throw restoreFailure(userId, readingId);
         }
         if (mealId != null && !mealAlive) {

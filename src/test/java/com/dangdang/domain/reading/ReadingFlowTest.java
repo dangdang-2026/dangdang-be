@@ -166,6 +166,23 @@ class ReadingFlowTest {
     }
 
     @Test
+    void 지운_뒤_같은_등록번호로_재등록한_상태에서_처음_기록을_되돌리면_409() throws Exception {
+        Instant at = Instant.now();
+        long firstId = createWithKey(95, at, "dev-1");
+        mvc.perform(delete("/api/readings/" + firstId).cookie(access)).andExpect(status().isOk());
+        createWithKey(100, at, "dev-1");   // 같은 번호로 새 기록을 저장해 둠 (살아 있음)
+
+        // 처음 기록을 되돌리면 (user_id, dev-1) 살아 있는 줄이 둘이 돼 uq_readings_client_request에 걸림 → 500 아니라 409
+        mvc.perform(post("/api/readings/" + firstId + "/restore").cookie(access))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("READING_40905"));
+
+        // 걸린 트랜잭션은 롤백 — 지운 기록은 지운 채, 새 기록만 살아 있음 (데이터 안 깨짐)
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM readings WHERE deleted_at IS NULL",
+                Integer.class)).isEqualTo(1);
+    }
+
+    @Test
     void 범위_밖이거나_미래_시각이면_400() throws Exception {
         for (String body : List.of(
                 readingJson(19, Instant.now(), "FASTING"),
