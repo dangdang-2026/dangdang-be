@@ -90,6 +90,14 @@ class ReadingStatsFlowTest {
                 .andExpect(status().isCreated());
     }
 
+    // HI·LO 혈당 저장 (숫자 대신 glyph). value는 서버가 600·20으로 저장
+    private void meterReading(Cookie who, String meterLimit, String type, LocalDate day, int hour) throws Exception {
+        mvc.perform(post("/api/readings").cookie(who).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"meterLimit\":\"" + meterLimit + "\",\"measuredAt\":\"" + kst(day, hour)
+                                + "\",\"readingType\":\"" + type + "\"}"))
+                .andExpect(status().isCreated());
+    }
+
     // 정확한 시각으로 혈당 저장하고 번호를 돌려줌 (분 단위 경계 확인용)
     private long readingAt(Cookie who, int value, String type, Instant measuredAt) throws Exception {
         String body = mvc.perform(post("/api/readings").cookie(who).contentType(MediaType.APPLICATION_JSON)
@@ -141,6 +149,23 @@ class ReadingStatsFlowTest {
                 .andExpect(jsonPath("$.data.current.overDays").value(1))
                 .andExpect(jsonPath("$.data.current.belowLow").value(1))
                 .andExpect(jsonPath("$.data.firstRecordDate").value(daysAgo(3).toString()));
+    }
+
+    @Test
+    void LO_HI는_평균에서_빠지고_별도로_셈한다() throws Exception {
+        criteria(access, 95, 140, daysAgo(200));
+        reading(access, 80, "FASTING", daysAgo(4), 7, null, null);
+        reading(access, 100, "FASTING", daysAgo(3), 7, null, null);
+        meterReading(access, "LO", "FASTING", daysAgo(2), 7);   // value 20으로 저장
+        meterReading(access, "HI", "FASTING", daysAgo(1), 7);   // value 600으로 저장
+
+        mvc.perform(get("/api/readings/stats").cookie(access).param("slot", "FASTING").param("period", "1W"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.current.count").value(4))       // LO·HI 포함 전체 측정 수
+                .andExpect(jsonPath("$.data.current.average").value(90))    // (80+100)/2 — LO 20·HI 600 제외 (수정 전엔 200)
+                .andExpect(jsonPath("$.data.current.lo").value(1))
+                .andExpect(jsonPath("$.data.current.hi").value(1))
+                .andExpect(jsonPath("$.data.current.belowLow").value(0));   // LO는 belowLow에서 빠짐 (숫자 70 미만 없음)
     }
 
     @Test

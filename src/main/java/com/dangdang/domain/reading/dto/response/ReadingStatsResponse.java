@@ -39,7 +39,9 @@ public record ReadingStatsResponse(
             int inTarget,             // 그중 목표 안 (D-17 「71번」)
             int judgedDays,           // 목표와 비교한 기록이 있는 날 수 (D-21 「/ 6일」)
             int inTargetDays,         // 그중 목표를 한 번도 안 넘은 날 수 = judgedDays − overDays (D-21 「5일」)
-            int belowLow) {           // 70 미만 횟수 (D-17 「70 미만 1번」)
+            int belowLow,             // 숫자 기록 중 70 미만 횟수 (LO는 제외, 아래 lo로 따로 셈)
+            int lo,                   // LO(극저혈당, 측정 불가) 횟수. 평균엔 안 들어감
+            int hi) {                 // HI(측정 상한 초과) 횟수. 평균엔 안 들어감
     }
 
     @Schema(name = "StatsPoint")
