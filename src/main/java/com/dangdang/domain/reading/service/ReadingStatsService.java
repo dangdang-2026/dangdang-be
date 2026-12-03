@@ -12,6 +12,7 @@ import com.dangdang.domain.reading.dto.response.ReadingStatsResponse.Point;
 import com.dangdang.domain.reading.dto.response.ReadingStatsResponse.Range;
 import com.dangdang.domain.reading.dto.response.ReadingStatsResponse.Summary;
 import com.dangdang.domain.reading.entity.Reading;
+import com.dangdang.domain.reading.enums.MeterLimit;
 import com.dangdang.domain.reading.enums.ReadingType;
 import com.dangdang.domain.reading.exception.ReadingErrorCode;
 import com.dangdang.domain.reading.enums.StatsPeriod;
@@ -128,9 +129,12 @@ public class ReadingStatsService {
         Double inTargetRate = judged.isEmpty() ? null : round2((double) inTarget / judged.size());
         Set<LocalDate> judgedDays = judged.stream().map(this::dateOf).collect(Collectors.toSet());
         Set<LocalDate> overDays = over.stream().map(this::dateOf).collect(Collectors.toSet());
-        int belowLow = (int) readings.stream().filter(ReadingEvaluator::belowLow).count();
+        // belowLow는 숫자 기록 중 70 미만만 (LO는 아래 lo로 따로 셈 — 중복 방지, #248)
+        int belowLow = (int) readings.stream().filter(r -> r.getMeterLimit() == null && ReadingEvaluator.belowLow(r)).count();
+        int lo = (int) readings.stream().filter(r -> r.getMeterLimit() == MeterLimit.LO).count();
+        int hi = (int) readings.stream().filter(r -> r.getMeterLimit() == MeterLimit.HI).count();
         return new Summary(average(readings), inTargetRate, readings.size(), missed, overDays.size(),
-                judged.size(), inTarget, judgedDays.size(), judgedDays.size() - overDays.size(), belowLow);
+                judged.size(), inTarget, judgedDays.size(), judgedDays.size() - overDays.size(), belowLow, lo, hi);
     }
 
     // 처음 잰 날 (한국, 지운 기록 빼고). 기록이 하나도 없으면 null
@@ -201,12 +205,15 @@ public class ReadingStatsService {
                 userId, slots, MISSED_STATUSES, KoreanTime.startOfDay(range.from()), end);
     }
 
-    // 평균 (반올림). 기록이 없으면 null
+    // 평균 (반올림). LO(20)·HI(600)는 끝값이라 평균을 왜곡해 뺌 (#248). 숫자 기록이 없으면 null
     private Integer average(List<Reading> readings) {
-        if (readings.isEmpty()) {
+        int[] values = readings.stream()
+                .filter(r -> r.getMeterLimit() == null)
+                .mapToInt(Reading::getValue).toArray();
+        if (values.length == 0) {
             return null;
         }
-        return (int) Math.round(readings.stream().mapToInt(Reading::getValue).average().orElseThrow());
+        return (int) Math.round(Arrays.stream(values).average().orElseThrow());
     }
 
     private static double round2(double v) {

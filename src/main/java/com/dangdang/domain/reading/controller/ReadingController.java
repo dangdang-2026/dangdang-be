@@ -83,8 +83,8 @@ public class ReadingController {
                     **Parameters** slot(FASTING·POST_MEAL, 기본 POST_MEAL), period(1W·2W·1M·3M·CUSTOM, 기본 1M),
                     from·to(한국 날짜 yyyy-MM-dd, period=CUSTOM일 때만 필수, 둘 다 포함, to는 오늘까지, 최대 300일)
                     **Returns** range(보는 기간)·compareRange(바로 앞 같은 길이 기간)·targetValue(지금 목표, 없으면 null)
-                    current·previous{average, inTargetRate(0~1, 목표가 없으면 null), count, missed(알림 갔는데 안 잰 수 + 「이번 끼니는 건너뛸게요」 한 수, 알림 시각 뒤 30분 지난 것만), overDays,
-                    judged(목표와 비교한 수)·inTarget(그중 안)·judgedDays·inTargetDays(날 수)·belowLow(70 미만)}
+                    current·previous{average(LO·HI 뺀 숫자 평균), inTargetRate(0~1, 목표가 없으면 null), count(LO·HI 포함 전체 측정 수), missed(알림 갔는데 안 잰 수 + 「이번 끼니는 건너뛸게요」 한 수, 알림 시각 뒤 30분 지난 것만), overDays,
+                    judged(목표와 비교한 수)·inTarget(그중 안)·judgedDays·inTargetDays(날 수)·belowLow(숫자 70 미만, LO 제외)·lo(LO 횟수)·hi(HI 횟수)}
                     firstRecordDate(처음 잰 날, 공복·식후·기타 전부, 없으면 null)
                     series·previousSeries(날짜별 average·count), byMeal(식후만 끼니별 평균, 공복이면 []).
                     "목표 안"은 기록마다 잴 때 적용 중이던 병원 기준으로 셈. 비교 기간에 기록도 놓친 측정도 없으면 previous·previousSeries는 null.
