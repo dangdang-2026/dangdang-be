@@ -75,6 +75,7 @@ public class VisitReportController {
                     missedCells[]{date, slot}(원값 표 「–」 = 빈칸, 한국 날짜, 알림 시각 순. summary.missed = slots[].missed 합 = 이 개수),
                     insulinLogs[]{insulinLogId, takenAt, insulinType, mealSlot, units, edited}(원값 표 · 인슐린, 맞은 시각 오래된 순, 없으면 [].
                     기간 안 인슐린만 나와서, 앞 진료가 없을 때 첫 혈당 기록일보다 먼저 적은 인슐린은 안 나옴),
+                    meals[]{mealId, startedAt, mealSlot, foods[](먹은 음식 이름), note, edited}(원값 표 · 식단, 먹은 시각 오래된 순, 없으면 []. 해석·영양값 없음),
                     questionCount(물어볼 것 수). 목표 밖은 기록마다 그때 기준으로 셈.
                     없거나 삭제됐거나 남의 일정이면 VISIT_40401, 진료 날짜가 미정이면 VISIT_40003
                     """)
