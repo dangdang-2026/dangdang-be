@@ -4,6 +4,7 @@ import com.dangdang.domain.criteria.entity.CriteriaVersion;
 import com.dangdang.domain.criteria.enums.MeasureSlot;
 import com.dangdang.domain.insulin.entity.InsulinLog;
 import com.dangdang.domain.insulin.enums.InsulinType;
+import com.dangdang.domain.meal.entity.Meal;
 import com.dangdang.domain.meal.enums.MealSlot;
 import com.dangdang.domain.reading.entity.Reading;
 import com.dangdang.domain.reading.enums.MeterLimit;
@@ -34,6 +35,7 @@ public record VisitReportResponse(
         List<Row> readings,                  // 원값 표 (잰 시각 오래된 순)
         List<MissedCell> missedCells,        // 원값 표의 「–」 = 빈칸 (날짜·잴 때, 알림 시각 순)
         List<InsulinRow> insulinLogs,        // 원값 표 · 인슐린 (맞은 시각 오래된 순, 없으면 [])
+        List<MealRow> meals,                 // 원값 표 · 식단 (먹은 시각 오래된 순, 없으면 []) — 진료 때 「무엇을 먹었는지」
         Long questionCount) {                // 진료용이면 물어볼 것 수, 기간 직접이면 null
 
     public record CareSite(Long careSiteId, String name) {
@@ -112,6 +114,20 @@ public record VisitReportResponse(
         public static InsulinRow of(InsulinLog l) {
             return new InsulinRow(l.getId(), l.getTakenAt(), l.getInsulinType(), l.getMealSlot(), l.getUnits(),
                     l.isEdited());
+        }
+    }
+
+    // 식단은 해석·영양값 없이 「끼니 · 시각 · 먹은 음식 · 메모」만 (인슐린처럼 원값 표)
+    public record MealRow(
+            Long mealId,
+            Instant startedAt,
+            MealSlot mealSlot,
+            List<String> foods,              // 먹은 음식 이름 (저장 순, 없으면 [])
+            String note,                     // 메모 (없으면 null)
+            boolean edited) {                // 저장한 뒤 끼니·시각·메모를 고친 적이 있는지 (「수정됨」)
+
+        public static MealRow of(Meal m, List<String> foods) {
+            return new MealRow(m.getId(), m.getStartedAt(), m.getMealSlot(), foods, m.getNote(), m.getEditedAt() != null);
         }
     }
 }
