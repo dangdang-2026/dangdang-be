@@ -65,7 +65,8 @@ public class VisitReportController {
                     """
                     **Parameters** visitId
                     **Returns** 리포트 한 장 (볼 때마다 다시 계산, 해석·평균·그래프 없음).
-                    기간: 바로 앞 진료일 ~ 이번 진료 전날 (앞 진료가 없으면 첫 혈당 기록일부터, 기록도 없으면 전날 하루, 최대 300일).
+                    기간: 바로 앞 진료일 ~ 끝날(= 이번 진료 전날과 오늘 중 이른 날). 앞으로의 진료면 끝이 오늘까지만 — 기록 없는 미래는 안 들어감.
+                    앞 진료가 없으면 첫 혈당 기록일부터, 기록도 없으면 하루(앞 진료·기록 없는 미래 진료면 오늘 하루), 최대 300일.
                     kind·from·to·visitId·visitDate, careSite{careSiteId, name}(없거나 지운 병원이면 null), displayName,
                     pregnancyWeeks{from, to}(리포트 기간과 겹치는 임신의 예정일로 셈, 없거나 그 임신이 다른 상황(PAUSED)이면 null, 그날이 임신 전·출산 뒤면 그 칸만 null),
                     criteria[](기간 안 날마다 적용된 기준 + 기록들이 실제로 판정에 쓴 기준, 오래된 순),
@@ -75,6 +76,7 @@ public class VisitReportController {
                     missedCells[]{date, slot}(원값 표 「–」 = 빈칸, 한국 날짜, 알림 시각 순. summary.missed = slots[].missed 합 = 이 개수),
                     insulinLogs[]{insulinLogId, takenAt, insulinType, mealSlot, units, edited}(원값 표 · 인슐린, 맞은 시각 오래된 순, 없으면 [].
                     기간 안 인슐린만 나와서, 앞 진료가 없을 때 첫 혈당 기록일보다 먼저 적은 인슐린은 안 나옴),
+                    meals[]{mealId, startedAt, mealSlot, foods[](먹은 음식 이름), note, edited}(원값 표 · 식단, 먹은 시각 오래된 순, 없으면 []. 해석·영양값 없음),
                     questionCount(물어볼 것 수). 목표 밖은 기록마다 그때 기준으로 셈.
                     없거나 삭제됐거나 남의 일정이면 VISIT_40401, 진료 날짜가 미정이면 VISIT_40003
                     """)

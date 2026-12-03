@@ -7,6 +7,10 @@ import com.dangdang.domain.criteria.entity.CriteriaVersion;
 import com.dangdang.domain.criteria.enums.MeasureSlot;
 import com.dangdang.domain.criteria.repository.CriteriaVersionRepository;
 import com.dangdang.domain.insulin.repository.InsulinLogRepository;
+import com.dangdang.domain.meal.entity.Meal;
+import com.dangdang.domain.meal.entity.MealItem;
+import com.dangdang.domain.meal.repository.MealItemRepository;
+import com.dangdang.domain.meal.repository.MealRepository;
 import com.dangdang.domain.pregnancy.entity.Pregnancy;
 import com.dangdang.domain.pregnancy.enums.PregnancyState;
 import com.dangdang.domain.pregnancy.repository.PregnancyRepository;
@@ -82,6 +86,8 @@ public class VisitReportService {
     private final CareSiteRepository careSiteRepository;
     private final ReadingRepository readingRepository;
     private final InsulinLogRepository insulinLogRepository;
+    private final MealRepository mealRepository;
+    private final MealItemRepository mealItemRepository;
     private final ExpectedTimeResolver expectedTimeResolver;
     private final ReminderRepository reminderRepository;
     private final CriteriaVersionRepository criteriaVersionRepository;
@@ -172,14 +178,18 @@ public class VisitReportService {
         // 같은 날 진료가 둘이어도 앞 진료로 치지 않게, 진료 날 0시보다 앞선 진료만 봄
         Instant lastVisitAt = visitRepository.findLastVisitAtBefore(userId, KoreanTime.startOfDay(visitDate));
         Instant firstMeasuredAt = lastVisitAt == null ? readingRepository.findFirstMeasuredAt(userId) : null;
-        return build(userId, ReportKind.VISIT, visitPeriod(visitDate, lastVisitAt, firstMeasuredAt), visit,
-                visit.getCareSiteId());
+        return build(userId, ReportKind.VISIT, visitPeriod(visitDate, lastVisitAt, firstMeasuredAt, LocalDate.now(clock)),
+                visit, visit.getCareSiteId());
     }
 
     // 진료용 기간: 앞 진료가 있으면 그날부터, 없으면 첫 혈당 기록일부터, 기록도 없으면 진료 전날 하루
-    // 끝은 진료 전날. 너무 길면 끝에서 MAX_DAYS일만
-    private static Period visitPeriod(LocalDate visitDate, Instant lastVisitAt, Instant firstMeasuredAt) {
+    // 끝은 진료 전날. 단 앞으로의 진료면 오늘까지만 — 기록이 없는 미래 날짜가 기간에 들어가지 않게 (#249)
+    // 너무 길면 끝에서 MAX_DAYS일만
+    private static Period visitPeriod(LocalDate visitDate, Instant lastVisitAt, Instant firstMeasuredAt, LocalDate today) {
         LocalDate to = visitDate.minusDays(1);
+        if (to.isAfter(today)) {
+            to = today;
+        }
         Instant start = lastVisitAt != null ? lastVisitAt : firstMeasuredAt;
         LocalDate from = start == null ? to : KoreanTime.dateOf(start);
         if (from.isAfter(to)) {
@@ -229,7 +239,7 @@ public class VisitReportService {
                 Instant before = KoreanTime.startOfDay(visitDate);
                 Instant lastVisitAt = allVisitAts.stream().filter(at -> at.isBefore(before))
                         .max(Comparator.naturalOrder()).orElse(null);
-                period = visitPeriod(visitDate, lastVisitAt, firstMeasuredAt);
+                period = visitPeriod(visitDate, lastVisitAt, firstMeasuredAt, LocalDate.now(clock));
             }   // 진료 날짜를 미정으로 바꿨으면 기간·숫자 없이 (상세는 VISIT_40003)
 
             Long itemCareSiteId = careSiteIdOf(r, visitById);
@@ -301,6 +311,7 @@ public class VisitReportService {
                 .toList();
         // 빈칸은 한 번만 읽어서 요약 · 잴 때별 · 원값 표 「–」에 같이 씀 → 세 숫자가 어긋날 수 없음
         List<MissedReminder> missed = missedReminders(userId, from, to);
+        List<VisitReportResponse.MealRow> meals = mealRows(userId, start, end);
 
         return new VisitReportResponse(
                 kind, from, to,
@@ -319,7 +330,24 @@ public class VisitReportService {
                 // 인슐린은 맞은 그대로만 (summary·slots엔 안 섞음)
                 insulinLogRepository.findAllInRange(userId, start, end).stream()
                         .map(VisitReportResponse.InsulinRow::of).toList(),
+                meals,
                 visit == null ? null : visitQuestionRepository.countByVisitIdAndDeletedAtIsNull(visit.getId()));
+    }
+
+    // 기간 안 식사와 그 음식 이름을 한 번에 읽어 원값 표로 (먹은 시각 순). 해석·영양값 없음 (#249)
+    private List<VisitReportResponse.MealRow> mealRows(Long userId, Instant start, Instant end) {
+        List<Meal> meals = mealRepository.findAllInRange(userId, start, end);
+        if (meals.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, List<String>> foodsByMeal = mealItemRepository
+                .findAllByMealIdInAndDeletedAtIsNullOrderByIdAsc(meals.stream().map(Meal::getId).toList()).stream()
+                .collect(Collectors.groupingBy(mi -> mi.getMeal().getId(),
+                        Collectors.mapping(MealItem::getName, Collectors.toList())));
+        return meals.stream()
+                .sorted(Comparator.comparing(Meal::getStartedAt).thenComparing(Meal::getId))
+                .map(m -> VisitReportResponse.MealRow.of(m, foodsByMeal.getOrDefault(m.getId(), List.of())))
+                .toList();
     }
 
     private VisitReportResponse.Summary summary(List<Reading> readings, List<VisitReportResponse.Row> rows,

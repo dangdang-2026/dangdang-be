@@ -19,6 +19,8 @@ import org.springframework.test.web.servlet.ResultActions;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import com.dangdang.global.config.ClockConfig;
+
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
@@ -330,6 +332,34 @@ class VisitReportFlowTest {
                 .andExpect(jsonPath("$.data.readings[4].readingType").value("OTHER"))
                 .andExpect(jsonPath("$.data.readings[4].aboveTarget").value(nullValue()))
                 .andExpect(jsonPath("$.data.questionCount").value(2));
+    }
+
+    @Test
+    void 리포트에_기간_안_식단이_음식이름과_함께_나온다() throws Exception {
+        createVisit(access, "2026-10-01T09:00:00+09:00");                 // 앞 진료 → 기간 10/1~10/13 (이번 진료는 setUp 10/14)
+        seedMeal("jisu@x.com", "LUNCH", "2026-09-30T12:00:00+09:00", "기간밖음식");   // 기간 앞 → 빠짐
+        long lunch = seedMeal("jisu@x.com", "LUNCH", "2026-10-03T12:00:00+09:00", "김치볶음밥", "계란국");
+        seedMeal("jisu@x.com", "DINNER", "2026-10-14T19:00:00+09:00", "진료날음식");  // 진료 날 → 빠짐
+
+        report(access, visitId)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.meals", hasSize(1)))
+                .andExpect(jsonPath("$.data.meals[0].mealId").value((int) lunch))
+                .andExpect(jsonPath("$.data.meals[0].mealSlot").value("LUNCH"))
+                .andExpect(jsonPath("$.data.meals[0].foods", contains("김치볶음밥", "계란국")))
+                .andExpect(jsonPath("$.data.meals[0].edited").value(false));
+    }
+
+    @Test
+    void 앞으로의_진료는_기간_끝이_오늘까지만_간다() throws Exception {
+        // 미래 진료 일정 → to가 진료 전날(미래)이 아니라 오늘까지 (기록 없는 미래 제외, #249)
+        LocalDate today = LocalDate.now(ClockConfig.KST);   // KST는 DST가 없어 항상 +09:00
+        long futureVisit = createVisit(access, today.plusDays(10) + "T10:00:00+09:00");
+        reading(access, 90, "FASTING", "FASTING", today.minusDays(1) + "T12:00:00+09:00");
+
+        report(access, futureVisit)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.to").value(today.toString()));   // 진료 전날(미래)이 아니라 오늘
     }
 
     @Test
@@ -905,6 +935,18 @@ class VisitReportFlowTest {
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         return ((Number) JsonPath.read(body, "$.data.readingId")).longValue();
+    }
+
+    // 식사와 음식 항목을 바로 DB에 심고 meal id를 돌려줌 (리포트 식단 검증용)
+    private long seedMeal(String email, String mealSlot, String startedAt, String... foods) {
+        Long mealId = jdbc.queryForObject(
+                "INSERT INTO meals (user_id, meal_slot, started_at, started_offline) VALUES (?, ?, ?::timestamptz, false) RETURNING id",
+                Long.class, userId(email), mealSlot, startedAt);
+        for (String f : foods) {
+            jdbc.update("INSERT INTO meal_items (meal_id, name, servings, unit, nutrition_source) "
+                    + "VALUES (?, ?, 1, 'g', 'USER')", mealId, f);
+        }
+        return mealId;
     }
 
     // mealSlot이 null이면 칸을 아예 안 보냄 (자기 전)

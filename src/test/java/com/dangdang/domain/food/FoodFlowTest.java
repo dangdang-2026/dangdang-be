@@ -16,6 +16,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.Instant;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.everyItem;
@@ -156,6 +157,73 @@ class FoodFlowTest {
         String res = search("돈까");
         assertThat((int) com.jayway.jsonpath.JsonPath.read(res, "$.data.totalElements")).isGreaterThan(0);
         assertThat((String) com.jayway.jsonpath.JsonPath.read(res, "$.data.items[*].name").toString()).contains("돈까스");
+    }
+
+    @Test
+    void 카탈로그_동의어도_양방향으로_찾는다() throws Exception {
+        // Phase 2에서 실제 DB와 대조·안전검증한 대표 쌍 (외래어 표기·방언·오타). canonical은 DB 다수형
+        String[][] pairs = {
+                {"소세지", "소시지"}, {"케익", "케이크"}, {"쥬스", "주스"}, {"라테", "라떼"},
+                {"육계장", "육개장"}, {"아구", "아귀"}, {"도마도", "토마토"}, {"바게뜨", "바게트"},
+                {"캐러멜", "카라멜"}, {"요구르트", "요거트"}, {"스트로베리", "딸기"},
+        };
+        for (String[] p : pairs) {
+            String variant = search(p[0]);
+            String canonical = search(p[1]);
+            int cTotal = com.jayway.jsonpath.JsonPath.read(canonical, "$.data.totalElements");
+            int vTotal = com.jayway.jsonpath.JsonPath.read(variant, "$.data.totalElements");
+            assertThat(cTotal).as("표준형 %s 결과", p[1]).isGreaterThan(0);
+            assertThat(vTotal).as("%s = %s 결과 수", p[0], p[1]).isEqualTo(cTotal);
+        }
+    }
+
+    @Test
+    void 생과일_원재료는_가공식품보다_먼저_나온다() throws Exception {
+        // 식약처 원재료 "바나나, 생것" → 동기화가 "바나나_생것"로 넣음 (#252). "바나나" 검색 시 생바나나가 스무디·와플보다 먼저 (#240)
+        // 트리거가 search_name에 "바나나" 단독 토큰을 넣어 정확 토큰 매치가 됨
+        jdbc.update("INSERT INTO foods(food_code,name,rep_name,category,origin,base_unit,serving_amount,kcal,source_version) "
+                + "VALUES('R121-TEST','바나나_생것','바나나','과일류',1,'g',100,80,'2026-01-01')");
+        try {
+            String res = search("바나나");
+            // 생바나나(정확 토큰 '바나나')가 1순위 — 수정 전에는 스무디·와플 뒤로 밀렸음
+            assertThat((String) com.jayway.jsonpath.JsonPath.read(res, "$.data.items[0].foodCode")).isEqualTo("R121-TEST");
+        } finally {
+            jdbc.update("DELETE FROM foods WHERE food_code='R121-TEST'");
+        }
+    }
+
+    @Test
+    void 관련음식은_정확_결과_뒤에_낮은_순위로_섞인다() throws Exception {
+        // 파스타 검색 → 파스타 음식(정확)이 먼저, 스파게티(관련)도 아래에 같이 나옴. 병합(정규화)은 아님 — 방식 A (#244 Phase 3)
+        String pasta = mvc.perform(get("/api/foods").cookie(access).param("q", "파스타").param("size", "100"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        // 1순위는 정확 매치(이름에 파스타)
+        assertThat((String) com.jayway.jsonpath.JsonPath.read(pasta, "$.data.items[0].name")).contains("파스타");
+        // 관련 확장으로 스파게티만 있는 음식(스파게티_미트볼, 이름에 파스타 없음)도 결과에 포함됨
+        String codes = com.jayway.jsonpath.JsonPath.read(pasta, "$.data.items[*].foodCode").toString();
+        assertThat(codes).as("관련 음식(스파게티_미트볼) 포함").contains("D103-161220000-0001");
+        // 정확(27) + 관련(스파게티만 48)이 합쳐져 정확만 있을 때보다 많음
+        assertThat((int) com.jayway.jsonpath.JsonPath.read(pasta, "$.data.totalElements")).isGreaterThan(27);
+        // 정확(이름에 파스타)이 전부 먼저, 관련(파스타 없음)이 전부 뒤 — 두 블록이 안 섞임
+        List<String> names = com.jayway.jsonpath.JsonPath.read(pasta, "$.data.items[*].name");
+        int firstRelated = -1;
+        for (int i = 0; i < names.size(); i++) {
+            if (!names.get(i).contains("파스타")) { firstRelated = i; break; }
+        }
+        assertThat(firstRelated).as("정확 매치가 앞에 존재").isGreaterThan(0);
+        assertThat(names.subList(firstRelated, names.size())).as("경계 뒤는 전부 관련(파스타 없음)")
+                .noneMatch(n -> n.contains("파스타"));
+    }
+
+    @Test
+    void 제외한_위험_변형은_엉뚱하게_오염되지_않는다() throws Exception {
+        // 커리→카레는 '치커리'(chicory)에 박혀서 제외함. 치커리 음식이 그대로 검색돼야 함(치카레로 안 바뀜)
+        String chicory = search("치커리");
+        assertThat((int) com.jayway.jsonpath.JsonPath.read(chicory, "$.data.totalElements")).isGreaterThan(0);
+        assertThat(chicory).contains("치커리");
+        // 피치→복숭아도 '크리스피치즈'에 박혀서 제외함. 크리스피 음식이 그대로 검색돼야 함
+        String crispy = search("크리스피");
+        assertThat((int) com.jayway.jsonpath.JsonPath.read(crispy, "$.data.totalElements")).isGreaterThan(0);
     }
 
     @Test
