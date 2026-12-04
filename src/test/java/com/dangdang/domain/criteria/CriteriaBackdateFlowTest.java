@@ -210,8 +210,8 @@ class CriteriaBackdateFlowTest extends ReminderTestBase {
     void 남아_있는_빈_기준은_그_구간_날짜에_새로_저장한_혈당이나_지금_기준에서_진짜_기준을_가리지_않는다() throws Exception {
         criteria(jisu, "{\"fastingTarget\":100,\"effectiveFrom\":\"2026-10-19\"}");  // X
         // 옛 데이터처럼 X보다 늦은 빈 기준 E(11/1)가 남아 있는 상태 (서버가 만든 빈 기준)
-        jdbc.update("INSERT INTO criteria_versions (user_id, effective_from, created_at, auto_empty)"
-                + " VALUES (?, DATE '2026-11-01', now(), true)", jisuId);
+        jdbc.update("INSERT INTO criteria_versions (user_id, effective_from, effective_at, created_at, auto_empty)"
+                + " VALUES (?, DATE '2026-11-01', TIMESTAMPTZ '2026-11-01T00:00:00+09:00', now(), true)", jisuId);
 
         assertThat(fastingTargetOf(reading(jisu, "2026-11-05T08:00:00+09:00"))).isEqualTo(100);
         mvc.perform(get("/api/criteria-versions/current").cookie(jisu))

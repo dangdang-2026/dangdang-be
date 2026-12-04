@@ -28,7 +28,7 @@ class AdminDashboardFlowTest extends ReminderTestBase {
         // 지수는 이번 주(11. 5.)에 가입, 민지는 그 전에 가입
         jdbc.update("UPDATE users SET created_at = ? WHERE id = ?", at("2026-11-05T01:00:00Z"), jisuId);
         jdbc.update("UPDATE users SET created_at = ? WHERE id = ?", at("2026-10-20T01:00:00Z"), minjiId);
-        jdbc.update("INSERT INTO criteria_versions (user_id, measure_slots, effective_from) VALUES (?, '[\"FASTING\"]'::jsonb, '2026-10-01')", jisuId);
+        jdbc.update("INSERT INTO criteria_versions (user_id, measure_slots, effective_from, effective_at) VALUES (?, '[\"FASTING\"]'::jsonb, '2026-10-01', '2026-10-01T00:00:00+09:00')", jisuId);
     }
 
     @AfterEach
