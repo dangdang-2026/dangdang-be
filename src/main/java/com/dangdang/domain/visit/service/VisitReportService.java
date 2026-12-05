@@ -403,7 +403,7 @@ public class VisitReportService {
                                                           List<Reading> readings) {
         Map<Long, CriteriaVersion> picked = new LinkedHashMap<>();
         LocalDate lastDate = null;
-        for (CriteriaVersion c : criteriaVersionRepository.findAllByUserIdOrderByEffectiveFromDescIdDesc(userId)) {
+        for (CriteriaVersion c : criteriaVersionRepository.findAllByUserIdOrderByEffectiveAtDescIdDesc(userId)) {
             LocalDate date = c.getEffectiveFrom();
             if (date.isAfter(to) || date.equals(lastDate)) {
                 continue;   // 기간 뒤에 적용됐거나, 같은 날 더 나중 것을 이미 고름

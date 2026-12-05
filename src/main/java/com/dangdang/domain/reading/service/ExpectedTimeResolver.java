@@ -8,12 +8,10 @@ import com.dangdang.domain.reading.entity.Reading;
 import com.dangdang.domain.reading.enums.ReadingType;
 import com.dangdang.domain.reminder.entity.Reminder;
 import com.dangdang.domain.reminder.repository.ReminderRepository;
-import com.dangdang.global.common.KoreanTime;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
-import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -51,7 +49,7 @@ public class ExpectedTimeResolver {
                 .collect(Collectors.toMap(Reminder::getReadingId, Reminder::getScheduledAt));
 
         Map<Long, Meal> mealsById = liveMealsOf(userId, postMeal, knownMeals);
-        TreeMap<LocalDate, CriteriaVersion> criteriaByDate = null;   // 식사로 구해야 하는 혈당이 처음 나올 때 한 번만 읽음
+        TreeMap<Instant, CriteriaVersion> criteriaByTime = null;   // 식사로 구해야 하는 혈당이 처음 나올 때 한 번만 읽음
 
         Map<Long, Instant> result = new HashMap<>();
         for (Reading r : postMeal) {
@@ -59,8 +57,8 @@ public class ExpectedTimeResolver {
             Instant mealStartedAt = meal == null ? null : meal.getStartedAt();
             Integer postMealMinutes = null;
             if (meal != null) {
-                if (criteriaByDate == null) criteriaByDate = criteriaByDate(userId);
-                postMealMinutes = postMealMinutesOn(criteriaByDate, KoreanTime.dateOf(mealStartedAt));
+                if (criteriaByTime == null) criteriaByTime = criteriaByTime(userId);
+                postMealMinutes = postMealMinutesAt(criteriaByTime, mealStartedAt);
             }
             Instant expectedAt = ReadingEvaluator.expectedAt(
                     r, reminderAtByReading.get(r.getId()), mealStartedAt, postMealMinutes);
@@ -94,18 +92,19 @@ public class ExpectedTimeResolver {
         return mealsById;
     }
 
-    // 이 사람 병원 기준 전부를 적용일별로 (날짜마다 조회하지 않게 한 번에 읽음)
-    // 같은 적용일에 여러 개면 id 큰 것 (CriteriaVersionRepository의 "적용일 늦은 순 → id 큰 순 첫 번째"와 같음)
-    private TreeMap<LocalDate, CriteriaVersion> criteriaByDate(Long userId) {
-        TreeMap<LocalDate, CriteriaVersion> byDate = new TreeMap<>();
-        criteriaVersionRepository.findAllByUserIdOrderByEffectiveFromDescIdDesc(userId)
-                .forEach(c -> byDate.putIfAbsent(c.getEffectiveFrom(), c));   // id 큰 순으로 오니 처음 것이 남음
-        return byDate;
+    // 이 사람 병원 기준 전부를 적용 시각별로 (식사마다 조회하지 않게 한 번에 읽음)
+    // 같은 적용 시각에 여러 개면 id 큰 것 (CriteriaVersionRepository의 "적용 시각 늦은 순 → id 큰 순 첫 번째"와 같음)
+    private TreeMap<Instant, CriteriaVersion> criteriaByTime(Long userId) {
+        TreeMap<Instant, CriteriaVersion> byTime = new TreeMap<>();
+        criteriaVersionRepository.findAllByUserIdOrderByEffectiveAtDescIdDesc(userId)
+                .forEach(c -> byTime.putIfAbsent(c.getEffectiveAt(), c));   // id 큰 순으로 오니 처음 것이 남음
+        return byTime;
     }
 
-    // 그 날짜(한국)에 적용 중이던 병원 식후 시간 (적용일 <= 그 날짜 중 가장 늦은 기준). 기준이 없거나 식후 시간을 안 적었으면 null
-    private static Integer postMealMinutesOn(TreeMap<LocalDate, CriteriaVersion> criteriaByDate, LocalDate date) {
-        Map.Entry<LocalDate, CriteriaVersion> entry = criteriaByDate.floorEntry(date);
+    // 그 시각에 적용 중이던 병원 식후 시간 (적용 시각 <= 그 시각 중 가장 늦은 기준). 기준이 없거나 식후 시간을 안 적었으면 null
+    // 시각으로 찾음 → 같은 날 식후 시간을 바꿔도 바꾸기 전에 시작한 식사는 앞 기준 (#259)
+    private static Integer postMealMinutesAt(TreeMap<Instant, CriteriaVersion> criteriaByTime, Instant at) {
+        Map.Entry<Instant, CriteriaVersion> entry = criteriaByTime.floorEntry(at);
         return entry == null ? null : entry.getValue().getPostMealMinutes();
     }
 }

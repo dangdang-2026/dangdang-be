@@ -97,7 +97,7 @@ public class CriteriaService {
 
     // 이력 — 최신 먼저
     public List<CriteriaVersionResponse> history(Long userId) {
-        return criteriaVersionRepository.findAllByUserIdOrderByEffectiveFromDescIdDesc(userId).stream()
+        return criteriaVersionRepository.findAllByUserIdOrderByEffectiveAtDescIdDesc(userId).stream()
                 .map(CriteriaVersionResponse::from)
                 .toList();
     }
@@ -105,24 +105,25 @@ public class CriteriaService {
     // 지금 기준 — 없으면 null (컨트롤러가 그대로 돌려주면 응답에서 data가 빠짐)
     public CriteriaVersionResponse current(Long userId) {
         return criteriaVersionRepository
-                .findFirstByUserIdAndEffectiveFromLessThanEqualOrderByAutoEmptyAscEffectiveFromDescIdDesc(userId, LocalDate.now(clock))
+                .findFirstByUserIdAndEffectiveAtLessThanEqualOrderByAutoEmptyAscEffectiveAtDescIdDesc(userId, clock.instant())
                 .map(CriteriaVersionResponse::from)
                 .orElse(null);
     }
 
-    // 오늘 기준 (없으면 빈 기준)
+    // 지금 기준 (없으면 빈 기준)
     @Transactional
     public CriteriaVersion currentOrEmpty(Long userId) {
-        return onDateOrEmpty(userId, LocalDate.now(clock));
+        return atOrEmpty(userId, clock.instant());
     }
 
-    // 혈당 저장에서 부르는 함수 — 그 날짜에 적용 중이던 기준이 있으면 그것, 없으면 빈 기준을 저장해서 돌려준다
+    // 혈당 저장·수정에서 부르는 함수 — 잰 시각에 적용 중이던 기준이 있으면 그것, 없으면 빈 기준을 저장해서 돌려줌
+    // 날짜가 아니라 시각으로 찾음 → 오늘 오후에 기준을 바꾼 뒤 오전 기록을 늦게 적어도 오전엔 앞 기준 (#259)
     @Transactional
-    public CriteriaVersion onDateOrEmpty(Long userId, LocalDate date) {
+    public CriteriaVersion atOrEmpty(Long userId, Instant at) {
         return criteriaVersionRepository
-                .findFirstByUserIdAndEffectiveFromLessThanEqualOrderByAutoEmptyAscEffectiveFromDescIdDesc(userId, date)
+                .findFirstByUserIdAndEffectiveAtLessThanEqualOrderByAutoEmptyAscEffectiveAtDescIdDesc(userId, at)
                 .orElseGet(() -> criteriaVersionRepository.save(
-                        CriteriaVersion.empty(findUser(userId), date, clock.instant())));
+                        CriteriaVersion.empty(findUser(userId), KoreanTime.dateOf(at), clock.instant())));
     }
 
     private User findUser(Long userId) {

@@ -7,6 +7,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -18,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -183,8 +185,9 @@ class CriteriaBackdateFlowTest extends ReminderTestBase {
         criteria(jisu, "{\"fastingTarget\":95,\"effectiveFrom\":\"2026-11-01\"}");    // A
         long between = reading(jisu, "2026-11-05T08:00:00+09:00");             // A
         long todayBeforeN = reading(jisu, "2026-11-09T08:00:00+09:00");        // 오늘 N 적기 전 → A
-        criteria(jisu, "{\"fastingTarget\":90}");                              // 오늘 N (오늘 기록은 안 바꿈)
-        long todayAfterN = reading(jisu, "2026-11-09T10:00:00+09:00");         // N
+        criteria(jisu, "{\"fastingTarget\":90}");                              // 오늘 13:00 N (오늘 기록은 안 바꿈)
+        clock.advance(Duration.ofMinutes(30));
+        long todayAfterN = reading(jisu, "2026-11-09T13:20:00+09:00");         // N 적은 뒤 잼 → N
 
         criteria(jisu, "{\"fastingTarget\":100,\"effectiveFrom\":\"2026-11-03\"}");  // X: 11/3 ~ N 전
 
@@ -233,9 +236,10 @@ class CriteriaBackdateFlowTest extends ReminderTestBase {
 
     @Test
     void 오늘_같은_날_기준을_두_번_고치면_기록이_판정에_쓴_기준도_리포트_목록에_나온다() throws Exception {
-        criteria(jisu, "{\"fastingTarget\":95}");                    // 오늘 v1
-        reading(jisu, "2026-11-09T08:00:00+09:00");                   // v1로 판정 → 밖
-        criteria(jisu, "{\"fastingTarget\":100}");                   // 오늘 v2 (오늘이라 다시 안 붙임)
+        criteria(jisu, "{\"fastingTarget\":95}");                    // 오늘 13:00 v1
+        reading(jisu, "2026-11-09T13:00:00+09:00");                   // v1 적은 뒤 잼 → v1로 판정 → 밖
+        clock.advance(Duration.ofMinutes(10));
+        criteria(jisu, "{\"fastingTarget\":100}");                   // 오늘 13:10 v2 (오늘이라 다시 안 붙임)
 
         long reportId = customReport("2026-11-09", "2026-11-09");
         mvc.perform(get("/api/visit-reports/" + reportId).cookie(jisu))
@@ -243,6 +247,50 @@ class CriteriaBackdateFlowTest extends ReminderTestBase {
                 .andExpect(jsonPath("$.data.criteria", hasSize(2)))
                 .andExpect(jsonPath("$.data.criteria[0].fastingTarget").value(95))
                 .andExpect(jsonPath("$.data.criteria[1].fastingTarget").value(100));
+    }
+
+    // ---------- 같은 날 시각 단위 (#259) ----------
+
+    @Test
+    void 오늘_오후에_기준을_바꾼_뒤_오전_기록을_늦게_적으면_앞_기준으로_판정한다() throws Exception {
+        criteria(jisu, "{\"fastingTarget\":95,\"effectiveFrom\":\"2026-11-01\"}");   // A
+        criteria(jisu, "{\"fastingTarget\":100}");                                   // 오늘 13:00 N
+
+        long morning = reading(jisu, "2026-11-09T09:00:00+09:00");    // N 적기 전에 잰 것 → A
+        long sameMinute = reading(jisu, "2026-11-09T13:00:00+09:00"); // N 적은 그 분 → N
+        clock.advance(Duration.ofMinutes(30));
+        long afternoon = reading(jisu, "2026-11-09T13:20:00+09:00");  // N 적은 뒤 → N
+
+        assertThat(fastingTargetOf(morning)).isEqualTo(95);
+        assertThat(fastingTargetOf(sameMinute)).isEqualTo(100);
+        assertThat(fastingTargetOf(afternoon)).isEqualTo(100);
+        mvc.perform(get("/api/criteria-versions/current").cookie(jisu))
+                .andExpect(jsonPath("$.data.fastingTarget").value(100));
+    }
+
+    @Test
+    void 처음_기준을_오늘_오후에_적으면_오전_기록은_빈_기준이다() throws Exception {
+        criteria(jisu, "{\"fastingTarget\":100}");                    // 오늘 13:00 처음 기준
+
+        long morning = reading(jisu, "2026-11-09T09:00:00+09:00");    // 그때는 기준 없음
+
+        assertThat(fastingTargetOf(morning)).isNull();
+        assertThat(jdbc.queryForObject("SELECT c.auto_empty FROM readings r JOIN criteria_versions c"
+                + " ON c.id = r.criteria_version_id WHERE r.id = ?", Boolean.class, morning)).isTrue();
+    }
+
+    @Test
+    void 잰_시각을_고치면_그_시각의_기준으로_다시_붙는다() throws Exception {
+        criteria(jisu, "{\"fastingTarget\":95,\"effectiveFrom\":\"2026-11-01\"}");   // A
+        criteria(jisu, "{\"fastingTarget\":100}");                                   // 오늘 13:00 N
+        clock.advance(Duration.ofMinutes(30));
+        long r = reading(jisu, "2026-11-09T13:20:00+09:00");          // N
+
+        mvc.perform(patch("/api/readings/" + r).cookie(jisu).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"measuredAt\":\"2026-11-09T09:00:00+09:00\"}"))
+                .andExpect(status().isOk());
+
+        assertThat(fastingTargetOf(r)).isEqualTo(95);                 // 오전으로 옮기면 A
     }
 
     // ---------- 도우미 ----------

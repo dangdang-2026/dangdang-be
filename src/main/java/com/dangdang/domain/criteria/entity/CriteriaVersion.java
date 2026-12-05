@@ -12,6 +12,7 @@ import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 
 @Getter
@@ -69,7 +70,10 @@ public class CriteriaVersion {
         c.sourceNote = sourceNote;
         c.effectiveFrom = effectiveFrom;
         // 오늘부터면 등록한 순간부터 → 같은 날 바꾸기 전에 잰 기록은 앞 기준으로 판정됨
-        c.effectiveAt = effectiveFrom.equals(KoreanTime.dateOf(now)) ? now : KoreanTime.startOfDay(effectiveFrom);
+        // 분 단위로 자름: 13:00:27에 등록하고 바로 「13:00」에 잰 기록을 적어도 새 기준이 붙게 (잰 시각은 분까지만 고름)
+        c.effectiveAt = effectiveFrom.equals(KoreanTime.dateOf(now))
+                ? now.truncatedTo(ChronoUnit.MINUTES)
+                : KoreanTime.startOfDay(effectiveFrom);
         c.createdAt = now;
         return c;
     }

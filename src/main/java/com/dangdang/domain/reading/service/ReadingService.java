@@ -81,7 +81,7 @@ public class ReadingService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new CustomException(UserErrorCode.USER_NOT_FOUND));
         Meal meal = mealIfMine(userId, req.mealId());   // 식후 시각 확인·재야 할 시각에 그대로 씀 (또 조회하지 않게)
-        CriteriaVersion criteria = criteriaService.onDateOrEmpty(userId, KoreanTime.dateOf(req.measuredAt()));
+        CriteriaVersion criteria = criteriaService.atOrEmpty(userId, req.measuredAt());
         Reading reading = Reading.of(
                 user, criteria, req.readingType(), req.slot(), req.measuredAt(), req.valueToSave(),
                 req.meterLimit(), req.mealId(), clock.instant()).forRequest(req.clientRequestId());
@@ -154,7 +154,7 @@ public class ReadingService {
         }
         Meal meal = mealIfMine(userId, req.mealId());
         CriteriaVersion criteria = req.measuredAt() != null
-                ? criteriaService.onDateOrEmpty(userId, KoreanTime.dateOf(req.measuredAt()))
+                ? criteriaService.atOrEmpty(userId, req.measuredAt())
                 : null;   // 잰 시각을 안 바꾸면 기준도 그대로
 
         reading.update(req.value(), req.meterLimit(), req.measuredAt(), criteria, req.readingType(), req.slot(),
