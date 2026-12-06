@@ -246,7 +246,9 @@ class CriteriaBackdateFlowTest extends ReminderTestBase {
                 .andExpect(jsonPath("$.data.readings[0].aboveTarget").value(true))
                 .andExpect(jsonPath("$.data.criteria", hasSize(2)))
                 .andExpect(jsonPath("$.data.criteria[0].fastingTarget").value(95))
-                .andExpect(jsonPath("$.data.criteria[1].fastingTarget").value(100));
+                .andExpect(jsonPath("$.data.criteria[0].effectiveAt").value("2026-11-09T04:00:00Z"))    // 13:00
+                .andExpect(jsonPath("$.data.criteria[1].fastingTarget").value(100))
+                .andExpect(jsonPath("$.data.criteria[1].effectiveAt").value("2026-11-09T04:10:00Z"));   // 13:10 (적용 시각 순)
     }
 
     // ---------- 같은 날 시각 단위 (#259) ----------
@@ -265,7 +267,11 @@ class CriteriaBackdateFlowTest extends ReminderTestBase {
         assertThat(fastingTargetOf(sameMinute)).isEqualTo(100);
         assertThat(fastingTargetOf(afternoon)).isEqualTo(100);
         mvc.perform(get("/api/criteria-versions/current").cookie(jisu))
-                .andExpect(jsonPath("$.data.fastingTarget").value(100));
+                .andExpect(jsonPath("$.data.fastingTarget").value(100))
+                .andExpect(jsonPath("$.data.effectiveFrom").value("2026-11-09"))
+                .andExpect(jsonPath("$.data.effectiveAt").value("2026-11-09T04:00:00Z"));   // 한국 13:00 = 등록한 시각
+        mvc.perform(get("/api/criteria-versions").cookie(jisu))
+                .andExpect(jsonPath("$.data[1].effectiveAt").value("2026-10-31T15:00:00Z"));   // 지난 날짜 A = 11/1 0시(한국)
     }
 
     @Test
