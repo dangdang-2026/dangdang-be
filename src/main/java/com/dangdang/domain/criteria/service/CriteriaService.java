@@ -84,8 +84,9 @@ public class CriteriaService {
 
         Instant to = next == null ? NO_NEXT_CRITERIA : next.getEffectiveAt();
         readingRepository.relinkCriteria(userId, saved, saved.getEffectiveAt(), to);
-        if (next != null) {
-            // 적용 시각이 그날 0시로 채워진 옛 기준(#259 전)이면, 그 기준을 적기 전 그날 잰 기록이 아직 앞 기준을 가리킴
+        // 적용 시각이 그날 0시로 채워진 옛 기준(#259 전)일 때만: 그 기준을 적기 전 그날 잰 기록이 아직 앞 기준을 가리킴
+        // 시각으로 적용된 기준이면 [saved, next) 경계만 따르고 그 뒤 기록의 기준은 그대로 둠
+        if (next != null && next.getEffectiveAt().equals(KoreanTime.startOfDay(next.getEffectiveFrom()))) {
             readingRepository.relinkStaleOnDay(userId, saved, next.getEffectiveAt(), next.getEffectiveFrom(),
                     KoreanTime.endOfDay(next.getEffectiveFrom()));
         }

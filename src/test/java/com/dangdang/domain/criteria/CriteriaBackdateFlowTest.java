@@ -330,7 +330,25 @@ class CriteriaBackdateFlowTest extends ReminderTestBase {
         assertThat(fastingTargetOf(afternoon)).isEqualTo(90);  // N을 가리키는 기록은 그대로
     }
 
+    @Test
+    void 배포_중_옛_서버가_effective_at_없이_넣어도_적용일_0시로_채우고_보낸_값은_그대로_둔다() {
+        // 옛 서버 INSERT처럼 effective_at을 빼고 넣음
+        Long legacy = jdbc.queryForObject("INSERT INTO criteria_versions (user_id, effective_from, created_at)"
+                + " VALUES (?, DATE '2026-11-09', now()) RETURNING id", Long.class, jisuId);
+        Long fresh = jdbc.queryForObject("INSERT INTO criteria_versions (user_id, effective_from, effective_at, created_at)"
+                + " VALUES (?, DATE '2026-11-09', TIMESTAMPTZ '2026-11-09T13:00:00+09:00', now()) RETURNING id",
+                Long.class, jisuId);
+
+        assertThat(effectiveAtOf(legacy)).isEqualTo("2026-11-08T15:00:00Z");   // 11/9 0시(한국)
+        assertThat(effectiveAtOf(fresh)).isEqualTo("2026-11-09T04:00:00Z");    // 보낸 13:00 그대로
+    }
+
     // ---------- 도우미 ----------
+
+    private String effectiveAtOf(Long criteriaId) {
+        return jdbc.queryForObject("SELECT effective_at FROM criteria_versions WHERE id = ?",
+                java.sql.Timestamp.class, criteriaId).toInstant().toString();
+    }
 
     private void criteria(Cookie who, String json) throws Exception {
         mvc.perform(post("/api/criteria-versions").cookie(who).contentType(MediaType.APPLICATION_JSON).content(json))
