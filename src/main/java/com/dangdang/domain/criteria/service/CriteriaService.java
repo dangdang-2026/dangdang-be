@@ -60,35 +60,35 @@ public class CriteriaService {
         return CriteriaVersionResponse.from(saved);
     }
 
-    // 적용일 0시 ~ 다음 진짜 기준 시작 전(없으면 끝까지)에 잰 기록(지운 것 포함)을 새 기준으로
+    // 적용일 0시 ~ 다음 진짜 기준의 적용 시각 전(없으면 끝까지)에 잰 기록(지운 것 포함)을 새 기준으로
+    // 다음 기준을 오늘 13시에 적었으면 오늘 13시 전 기록까지 새 기준 (그 시각의 「그때 기준」이 이제 새 기준이라서, C-10·#259)
     // 오늘·미래부터 적용이면 부르지 않음: 오늘 진료 전에 잰 기록은 그때 기준 그대로 (C-10 「지난 기록은 그때 기준으로」)
-    // 같은 적용일 기준이 이미 있으면 새 것이 이김 (지금 기준 찾기의 「적용일 늦은 순 → id 큰 순」과 같은 규칙)
+    // 같은 적용 시각 기준이 이미 있으면 새 것이 이김 (지금 기준 찾기의 「적용 시각 늦은 순 → id 큰 순」과 같은 규칙)
     // 서버가 만든 빈 기준(autoEmpty)은 「다음 기준」으로 치지 않고, 다시 붙인 뒤 이 기간 안의 것은 지움
     // → 안 지우면 리포트 기준 목록에 빈 기준이 끼어 나옴. 사용자가 다 비워 등록한 기준은 진짜 기준으로 봄
-    // 다음 기준 시작일에는 그 기준을 적기 전에 잰 기록이 앞 기준(또는 빈 기준)을 가리킴 → 그날 기록 중 앞 기준을 가리키는 것도
-    // 새 기준으로 (그날 그 시각의 「그때 기준」이 이제 새 기준이라서, C-10)
     private void relinkReadings(Long userId, CriteriaVersion saved) {
         List<CriteriaVersion> later = criteriaVersionRepository
-                .findAllByUserIdAndEffectiveFromGreaterThanEqualOrderByEffectiveFromAscIdAsc(userId, saved.getEffectiveFrom())
+                .findAllByUserIdAndEffectiveAtGreaterThanEqualOrderByEffectiveAtAscIdAsc(userId, saved.getEffectiveAt())
                 .stream()
                 .filter(c -> !c.getId().equals(saved.getId()))
                 .toList();
-        LocalDate nextFrom = later.stream()
-                .filter(c -> !c.isAutoEmpty() && c.getEffectiveFrom().isAfter(saved.getEffectiveFrom()))
-                .map(CriteriaVersion::getEffectiveFrom)
+        CriteriaVersion next = later.stream()
+                .filter(c -> !c.isAutoEmpty() && c.getEffectiveAt().isAfter(saved.getEffectiveAt()))
                 .findFirst()
                 .orElse(null);
-        // 다음 기준 시작일에 생긴 빈 기준도 포함 (다음 기준을 적기 전 그날 잰 기록으로 생긴 것)
+        // 다음 기준 적용 전에 생긴 빈 기준도 포함 (다음 기준을 적기 전 그날 잰 기록으로 생긴 것)
         List<Long> coveredEmpty = later.stream()
-                .filter(c -> c.isAutoEmpty() && (nextFrom == null || !c.getEffectiveFrom().isAfter(nextFrom)))
+                .filter(c -> c.isAutoEmpty() && (next == null || !c.getEffectiveAt().isAfter(next.getEffectiveAt())))
                 .map(CriteriaVersion::getId)
                 .toList();
 
-        Instant from = KoreanTime.startOfDay(saved.getEffectiveFrom());
-        Instant to = nextFrom == null ? NO_NEXT_CRITERIA : KoreanTime.startOfDay(nextFrom);
-        readingRepository.relinkCriteria(userId, saved, from, to);
-        if (nextFrom != null) {
-            readingRepository.relinkStaleOnDay(userId, saved, nextFrom, to, KoreanTime.endOfDay(nextFrom));
+        Instant to = next == null ? NO_NEXT_CRITERIA : next.getEffectiveAt();
+        readingRepository.relinkCriteria(userId, saved, saved.getEffectiveAt(), to);
+        // 적용 시각이 그날 0시로 채워진 옛 기준(#259 전)일 때만: 그 기준을 적기 전 그날 잰 기록이 아직 앞 기준을 가리킴
+        // 시각으로 적용된 기준이면 [saved, next) 경계만 따르고 그 뒤 기록의 기준은 그대로 둠
+        if (next != null && next.getEffectiveAt().equals(KoreanTime.startOfDay(next.getEffectiveFrom()))) {
+            readingRepository.relinkStaleOnDay(userId, saved, next.getEffectiveAt(), next.getEffectiveFrom(),
+                    KoreanTime.endOfDay(next.getEffectiveFrom()));
         }
         if (!coveredEmpty.isEmpty()) {
             criteriaVersionRepository.deleteUnused(userId, coveredEmpty);
@@ -97,7 +97,7 @@ public class CriteriaService {
 
     // 이력 — 최신 먼저
     public List<CriteriaVersionResponse> history(Long userId) {
-        return criteriaVersionRepository.findAllByUserIdOrderByEffectiveFromDescIdDesc(userId).stream()
+        return criteriaVersionRepository.findAllByUserIdOrderByEffectiveAtDescIdDesc(userId).stream()
                 .map(CriteriaVersionResponse::from)
                 .toList();
     }
@@ -105,24 +105,25 @@ public class CriteriaService {
     // 지금 기준 — 없으면 null (컨트롤러가 그대로 돌려주면 응답에서 data가 빠짐)
     public CriteriaVersionResponse current(Long userId) {
         return criteriaVersionRepository
-                .findFirstByUserIdAndEffectiveFromLessThanEqualOrderByAutoEmptyAscEffectiveFromDescIdDesc(userId, LocalDate.now(clock))
+                .findFirstByUserIdAndEffectiveAtLessThanEqualOrderByAutoEmptyAscEffectiveAtDescIdDesc(userId, clock.instant())
                 .map(CriteriaVersionResponse::from)
                 .orElse(null);
     }
 
-    // 오늘 기준 (없으면 빈 기준)
+    // 지금 기준 (없으면 빈 기준)
     @Transactional
     public CriteriaVersion currentOrEmpty(Long userId) {
-        return onDateOrEmpty(userId, LocalDate.now(clock));
+        return atOrEmpty(userId, clock.instant());
     }
 
-    // 혈당 저장에서 부르는 함수 — 그 날짜에 적용 중이던 기준이 있으면 그것, 없으면 빈 기준을 저장해서 돌려준다
+    // 혈당 저장·수정에서 부르는 함수 — 잰 시각에 적용 중이던 기준이 있으면 그것, 없으면 빈 기준을 저장해서 돌려줌
+    // 날짜가 아니라 시각으로 찾음 → 오늘 오후에 기준을 바꾼 뒤 오전 기록을 늦게 적어도 오전엔 앞 기준 (#259)
     @Transactional
-    public CriteriaVersion onDateOrEmpty(Long userId, LocalDate date) {
+    public CriteriaVersion atOrEmpty(Long userId, Instant at) {
         return criteriaVersionRepository
-                .findFirstByUserIdAndEffectiveFromLessThanEqualOrderByAutoEmptyAscEffectiveFromDescIdDesc(userId, date)
+                .findFirstByUserIdAndEffectiveAtLessThanEqualOrderByAutoEmptyAscEffectiveAtDescIdDesc(userId, at)
                 .orElseGet(() -> criteriaVersionRepository.save(
-                        CriteriaVersion.empty(findUser(userId), date, clock.instant())));
+                        CriteriaVersion.empty(findUser(userId), KoreanTime.dateOf(at), clock.instant())));
     }
 
     private User findUser(Long userId) {

@@ -29,8 +29,9 @@ public class CriteriaVersionController {
             description =
                     """
                     **Parameters** postMealMinutes(30~180, 10분 단위, null=아직 몰라요), measureSlots, fastingTarget·postMealTarget(미만, null=비교 안 함), sourceNote, effectiveFrom(비우면 오늘)
-                    **Returns** 저장된 기준. 덮어쓰지 않고 새 줄로 쌓인다. 범위 밖이면 GLOBAL_40001
-                    effectiveFrom이 어제 이전이면 그날 0시 ~ 다음 기준 시작 전(다음 기준이 없으면 끝까지)에 이미 잰 혈당(지운 것 포함)도 이 기준으로 목표 밖을 다시 셈. 오늘·미래면 이미 잰 기록은 안 바꿈. 다시 붙여도 「수정됨」(editedAt)은 안 생김
+                    **Returns** 저장된 기준(effectiveFrom 날짜 + effectiveAt 시각). 덮어쓰지 않고 새 줄로 쌓인다. 범위 밖이면 GLOBAL_40001
+                    effectiveAt: 오늘 적용이면 등록한 시각(분 단위)부터, 지난·미래 날짜면 그날 0시부터. 혈당은 잰 시각 ≥ effectiveAt인 가장 최근 기준으로 판정 → 오늘 오후에 바꿔도 그 전에 잰 기록은 앞 기준
+                    effectiveFrom이 어제 이전이면 그날 0시 ~ 다음 기준의 effectiveAt 전(다음 기준이 없으면 끝까지)에 이미 잰 혈당(지운 것 포함)도 이 기준으로 목표 밖을 다시 셈. 오늘·미래면 이미 잰 기록은 안 바꿈. 다시 붙여도 「수정됨」(editedAt)은 안 생김
                     """)
     @PostMapping
     public ResponseEntity<BaseResponse<CriteriaVersionResponse>> create(
@@ -45,7 +46,7 @@ public class CriteriaVersionController {
             description =
                     """
                     **Parameters** 없음
-                    **Returns** 이 사람의 기준 전부 (적용일 늦은 순 → 같으면 나중에 저장한 것 먼저)
+                    **Returns** 이 사람의 기준 전부 (적용 시각 늦은 순 → 같으면 나중에 저장한 것 먼저)
                     """)
     @GetMapping
     public ResponseEntity<BaseResponse<List<CriteriaVersionResponse>>> history(
@@ -59,7 +60,7 @@ public class CriteriaVersionController {
             description =
                     """
                     **Parameters** 없음
-                    **Returns** 오늘 적용 중인 기준 1개. 한 번도 안 적었으면 data 없음
+                    **Returns** 지금 시각에 적용 중인 기준 1개. 한 번도 안 적었으면 data 없음
                     """)
     @GetMapping("/current")
     public ResponseEntity<BaseResponse<CriteriaVersionResponse>> current(

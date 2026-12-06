@@ -47,6 +47,7 @@ public record VisitReportResponse(
     public record Criteria(
             Long criteriaVersionId,
             LocalDate effectiveFrom,
+            Instant effectiveAt,             // 적용 시작 시각 (같은 날 바꾼 앞뒤 구분·그래프 마커 위치, #259)
             List<MeasureSlot> measureSlots,
             Integer postMealMinutes,
             Integer fastingTarget,           // 미만
@@ -54,7 +55,7 @@ public record VisitReportResponse(
             String sourceNote) {
 
         public static Criteria from(CriteriaVersion c) {
-            return new Criteria(c.getId(), c.getEffectiveFrom(), c.getMeasureSlots(), c.getPostMealMinutes(),
+            return new Criteria(c.getId(), c.getEffectiveFrom(), c.getEffectiveAt(), c.getMeasureSlots(), c.getPostMealMinutes(),
                     c.getFastingTarget(), c.getPostMealTarget(), c.getSourceNote());
         }
     }

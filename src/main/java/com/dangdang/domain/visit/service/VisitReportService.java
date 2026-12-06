@@ -396,14 +396,14 @@ public class VisitReportService {
                 .toList();
     }
 
-    // 기간 안 병원 기준 (적용일 오래된 순 → id 순)
+    // 기간 안 병원 기준 (적용 시각 오래된 순 → id 순)
     // 1) 날마다 적용된 기준: 시작일에 적용 중이던 것 + 기간 안에서 새로 적용되기 시작한 것 (같은 날 여러 번 고쳤으면 마지막 것)
     // 2) 기간 안 기록들이 실제로 가리키는 기준 (목표 밖은 기록마다 이 기준으로 판정하므로, 같은 날 고치기 전에 잰 기록의 기준도 보이게)
     private List<VisitReportResponse.Criteria> criteriaIn(Long userId, LocalDate from, LocalDate to,
                                                           List<Reading> readings) {
         Map<Long, CriteriaVersion> picked = new LinkedHashMap<>();
         LocalDate lastDate = null;
-        for (CriteriaVersion c : criteriaVersionRepository.findAllByUserIdOrderByEffectiveFromDescIdDesc(userId)) {
+        for (CriteriaVersion c : criteriaVersionRepository.findAllByUserIdOrderByEffectiveAtDescIdDesc(userId)) {
             LocalDate date = c.getEffectiveFrom();
             if (date.isAfter(to) || date.equals(lastDate)) {
                 continue;   // 기간 뒤에 적용됐거나, 같은 날 더 나중 것을 이미 고름
@@ -416,7 +416,7 @@ public class VisitReportService {
         }
         readings.forEach(r -> picked.putIfAbsent(r.getCriteriaVersion().getId(), r.getCriteriaVersion()));
         return picked.values().stream()
-                .sorted(Comparator.comparing(CriteriaVersion::getEffectiveFrom).thenComparing(CriteriaVersion::getId))
+                .sorted(Comparator.comparing(CriteriaVersion::getEffectiveAt).thenComparing(CriteriaVersion::getId))
                 .map(VisitReportResponse.Criteria::from)
                 .toList();
     }
