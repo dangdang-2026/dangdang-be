@@ -293,6 +293,37 @@ class CriteriaBackdateFlowTest extends ReminderTestBase {
         assertThat(fastingTargetOf(r)).isEqualTo(95);                 // 오전으로 옮기면 A
     }
 
+    @Test
+    void 다음_기준을_오늘_오후에_적었으면_지난_날짜_기준은_그_시각_전_기록까지_다시_붙인다() throws Exception {
+        criteria(jisu, "{\"fastingTarget\":95,\"effectiveFrom\":\"2026-11-01\"}");   // A
+        criteria(jisu, "{\"fastingTarget\":90}");                                    // 오늘 13:00 N
+        clock.advance(Duration.ofMinutes(30));
+        long lateMorning = reading(jisu, "2026-11-09T09:00:00+09:00");   // N 적은 뒤에 늦게 적은 오전 기록 → A
+        long afternoon = reading(jisu, "2026-11-09T13:20:00+09:00");     // N
+
+        criteria(jisu, "{\"fastingTarget\":100,\"effectiveFrom\":\"2026-11-03\"}");  // X: 11/3 0시 ~ 오늘 13:00 전
+
+        assertThat(fastingTargetOf(lateMorning)).isEqualTo(100);
+        assertThat(fastingTargetOf(afternoon)).isEqualTo(90);
+    }
+
+    @Test
+    void 적용_시각이_0시로_채워진_옛_기준이면_그날_적기_전_기록도_다시_붙인다() throws Exception {
+        criteria(jisu, "{\"fastingTarget\":95,\"effectiveFrom\":\"2026-11-01\"}");   // A
+        long morning = reading(jisu, "2026-11-09T08:00:00+09:00");       // A
+        criteria(jisu, "{\"fastingTarget\":90}");                                    // 오늘 N
+        // #259 전에 적은 기준처럼 적용 시각을 그날 0시로 (마이그레이션이 채운 값)
+        jdbc.update("UPDATE criteria_versions SET effective_at = TIMESTAMPTZ '2026-11-09T00:00:00+09:00'"
+                + " WHERE user_id = ? AND fasting_target = 90", jisuId);
+        clock.advance(Duration.ofMinutes(30));
+        long afternoon = reading(jisu, "2026-11-09T13:20:00+09:00");     // N
+
+        criteria(jisu, "{\"fastingTarget\":100,\"effectiveFrom\":\"2026-11-03\"}");  // X
+
+        assertThat(fastingTargetOf(morning)).isEqualTo(100);   // 0시 뒤지만 A를 가리키던 기록 → X
+        assertThat(fastingTargetOf(afternoon)).isEqualTo(90);  // N을 가리키는 기록은 그대로
+    }
+
     // ---------- 도우미 ----------
 
     private void criteria(Cookie who, String json) throws Exception {
