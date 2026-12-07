@@ -83,9 +83,15 @@ public class Food {
             "피자", "버거", "햄버거", "식빵", "토스트", "토스트(식빵)", "베이글", "바게트", "번", "모닝빵", "롤빵",
             "또띠아", "치아바타", "호밀빵", "핫도그", "시리얼");   // 시리얼은 아침 끼니로 먹음 (프론트 요청)
 
+    // 원재료(식약처 원재료성 DB R1·R2). 식품코드가 R로 시작 (음식은 D) — 동기화로 들어옴 (#252·#261)
+    public boolean isRawIngredient() {
+        return foodCode != null && foodCode.startsWith("R");
+    }
+
     // 주식 여부 (분류·대표식품명이 없으면 false). 식약처 동기화로 분류 값이 늘면 위 목록에 더함
+    // 원재료(쌀·밀가루 등)는 끼니가 아니라 재료라 주식 아님
     public boolean isStaple() {
-        return isStaple(category, repName);
+        return !isRawIngredient() && isStaple(category, repName);
     }
 
     static boolean isStaple(String category, String repName) {
@@ -136,8 +142,9 @@ public class Food {
 
     private static final Set<String> FRIED_EGGS = Set.of("달걀후라이", "달걀부침(달걀후라이)");   // 1인분 60~100g = 1개
 
+    // 원재료는 공기·그릇으로 부르지 않아서 인분 (분류 이름도 곡류·과일류처럼 음식 분류와 다름)
     public String unitLabel() {
-        return unitLabelOf(category, repName, servingAmount);
+        return isRawIngredient() ? DEFAULT_UNIT : unitLabelOf(category, repName, servingAmount);
     }
 
     // 1인분 양까지 본 최종 단위 (PR #178 리뷰)
@@ -203,6 +210,7 @@ public class Food {
     //   양념은 괄호로: 쑥갓나물_고춧가루 → 쑥갓나물 (고춧가루)
     //   간편조리세트는 뒤가 상품명이라 상품명만 + 표시: 칼국수_간편조리세트_원주식장칼국수 → 원주식장칼국수 (간편조리세트)
     //   프랜차이즈는 뒤가 상품명이라 상품명만: 커피_아메리카노 핫(HOT) → 아메리카노 핫(HOT)
+    //   원재료(R)는 앞에 붙이지 않고 종류 (세부, 상태): 바나나_생것 → 바나나 (생것), 설탕_백설탕 → 백설탕 (#261)
     public String displayName() {
         List<String> parts = Arrays.stream(name.split("_")).map(String::trim).filter(s -> !s.isEmpty()).toList();
         if (parts.size() < 2) {
@@ -210,9 +218,11 @@ public class Food {
         }
         String kind = parts.get(0);
         List<String> rest = parts.subList(1, parts.size());
+        boolean raw = isRawIngredient();
 
         boolean mealKit = rest.contains(MEAL_KIT);
-        if (origin == FRANCHISE || mealKit) {
+        // 원재료는 기원 코드 뜻이 음식과 달라서(R2는 2로 옴) 프랜차이즈 규칙을 타면 "알 생것"처럼 종류가 빠짐
+        if (!raw && (origin == FRANCHISE || mealKit)) {
             List<String> product = rest.stream().filter(p -> !p.equals(MEAL_KIT)).toList();
             String shown = product.isEmpty() ? kind : String.join(" ", product);
             return mealKit ? shown + " (" + MEAL_KIT + ")" : shown;
@@ -240,7 +250,9 @@ public class Food {
             return withDetails(main, extra, seasonings);
         }
 
-        if (others.size() >= 2) {
+        // 원재료는 「종류 (세부, 상태)」로: 바나나_생것 → 바나나 (생것), 간장_재래 → 간장 (재래)
+        // 음식처럼 앞에 붙이면 "생것바나나" "재래간장"이 되고, 종류가 맨 앞에 있어야 생것·삶은것·말린것을 나란히 보기 좋음
+        if (raw || others.size() >= 2) {
             // 재료가 2개 이상이면 앞에 다 붙이면 길고 어색해서 메뉴판처럼 종류 (재료, 양념)
             // 골뱅이무침_채소_소면 → 골뱅이무침 (채소, 소면), 달걀_삶은것_노른자 → 달걀 (삶은것, 노른자)
             return withDetails(kind, others, seasonings);
