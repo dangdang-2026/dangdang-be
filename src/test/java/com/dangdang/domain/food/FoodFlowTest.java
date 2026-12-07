@@ -198,7 +198,7 @@ class FoodFlowTest {
         // 구운것은 대표식품명이 검색어와 똑같아(rep_norm = 가자미) 원재료 순서가 없으면 음식보다 앞에 섞였음
         jdbc.update("INSERT INTO foods(food_code,name,rep_name,category,origin,base_unit,serving_amount,kcal,source_version) VALUES"
                 + "('R110-TEST1','가자미_생것','가자미','어패류',1,'g',100,90,'2026-01-01'),"
-                + "('R110-TEST2','가자미_구운것','가자미','어패류',1,'g',100,140,'2026-01-01')");
+                + "('R110-TEST2','가자미_구운것','가자미','어패류',2,'g',100,140,'2026-01-01')");
         try {
             String res = mvc.perform(get("/api/foods").cookie(access).param("q", "가자미").param("size", "100"))
                     .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
@@ -213,8 +213,9 @@ class FoodFlowTest {
             assertThat(grilled).as("구운것은 모든 음식 뒤").isGreaterThan(lastDish);
             // 보이는 이름은 「종류 (상태)」
             assertThat((String) com.jayway.jsonpath.JsonPath.read(res, "$.data.items[0].displayName")).isEqualTo("가자미 (생것)");
-            // 원재료는 기원 코드와 상관없이 INGREDIENT (R2 수산물은 기원 2로 와서 FRANCHISE로 보였음)
+            // 원재료는 기원 코드와 상관없이 INGREDIENT — 기원 1(생것)도, 기원 2(구운것, R2 수산물처럼)도 (2면 FRANCHISE로 보였음)
             assertThat((String) com.jayway.jsonpath.JsonPath.read(res, "$.data.items[0].origin")).isEqualTo("INGREDIENT");
+            assertThat((String) com.jayway.jsonpath.JsonPath.read(res, "$.data.items[" + grilled + "].origin")).isEqualTo("INGREDIENT");
         } finally {
             jdbc.update("DELETE FROM foods WHERE food_code IN ('R110-TEST1','R110-TEST2')");
         }
