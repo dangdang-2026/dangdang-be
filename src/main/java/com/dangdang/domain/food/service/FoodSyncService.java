@@ -135,6 +135,10 @@ public class FoodSyncService {
         List<Integer> failed = new ArrayList<>();
         int failedInRow = 0;
         for (int page = 1; page <= MAX_PAGES; page++) {
+            // 건너뛴 쪽은 다 찬 쪽(500줄)으로 쳐서 끝을 정함. 실패한 쪽 뒤에도 따짐 (마지막 쪽이 실패해도 없는 쪽을 안 부르게)
+            if (tally.total >= 0 && tally.received + (long) failed.size() * PAGE_SIZE >= tally.total) {
+                break;
+            }
             FoodListClient.Page result = fetchWithRetry(page);
             if (result == null) {
                 failed.add(page);
@@ -147,15 +151,12 @@ public class FoodSyncService {
             }
             failedInRow = 0;
             if (result.received() == 0) {
+                tally.add(result, 0);   // 전체 수만 남김
                 break;   // 전체 수보다 일찍 빈 쪽이 오면 아래에서 「끝까지 못 받음」
             }
             tally.add(result, repository.upsert(result.rows(), today));
             if (page % 100 == 0) {
                 log.info("[FoodSync] {}쪽까지 {}/{}줄, 음식 {}줄", page, tally.received, tally.total, tally.foods);
-            }
-            // 건너뛴 쪽은 다 찬 쪽(500줄)으로 쳐서 끝을 정함
-            if (tally.received + (long) failed.size() * PAGE_SIZE >= tally.total) {
-                break;
             }
         }
         List<Integer> stillFailed = new ArrayList<>();

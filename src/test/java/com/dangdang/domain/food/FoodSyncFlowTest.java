@@ -246,6 +246,18 @@ class FoodSyncFlowTest {
     }
 
     @Test
+    void 마지막_쪽이_실패해도_없는_쪽은_안_부르고_그_쪽만_다시_받는다() {
+        pages.put(1, new Page(1000, 500, List.of(row("D901-1", "시험밥", "150"))));
+        pages.put(2, new Page(1000, 500, List.of(row("D901-2", "시험원재료", "50"))));
+        failuresLeft.put(2, 4);
+
+        FoodSyncService.Result result = foodSyncService.syncAll();
+
+        assertThat(result.completed()).isTrue();
+        assertThat(calls).containsExactly(1, 2, 2, 2, 2, 2);   // 3쪽(없는 쪽)은 안 부름
+    }
+
+    @Test
     void 연속_다섯_쪽이_실패하면_식약처가_죽은_걸로_보고_멈춘다() {
         pages.put(1, new Page(5000, 500, List.of(row("D901-1", "시험밥", "150"))));
         for (int page = 2; page <= 6; page++) {
