@@ -31,6 +31,7 @@ class FoodSyncFlowTest {
     static final Map<Integer, Object> pages = new HashMap<>();
     static final List<Integer> calls = new ArrayList<>();
     static final Map<Integer, Integer> failuresLeft = new HashMap<>();   // 이 쪽은 n번 실패한 뒤 성공
+    static Runnable duringFetch = () -> { };                             // 받는 도중에 볼 것
 
     @TestConfiguration
     static class FakeMfdsList {
@@ -39,6 +40,7 @@ class FoodSyncFlowTest {
         FoodListClient fakeFoodListClient() {
             return (page, size) -> {
                 calls.add(page);
+                duringFetch.run();
                 if (failuresLeft.getOrDefault(page, 0) > 0) {
                     failuresLeft.merge(page, -1, Integer::sum);
                     throw new IllegalStateException("식약처 잠깐 끊김");
@@ -60,6 +62,7 @@ class FoodSyncFlowTest {
         pages.clear();
         calls.clear();
         failuresLeft.clear();
+        duringFetch = () -> { };
         jdbc.update("DELETE FROM foods WHERE food_code LIKE 'D9%'");
     }
 
@@ -255,6 +258,23 @@ class FoodSyncFlowTest {
 
         assertThat(result.completed()).isTrue();
         assertThat(calls).containsExactly(1, 2, 2, 2, 2, 2);   // 3쪽(없는 쪽)은 안 부름
+    }
+
+    @Test
+    void 잠금은_10분씩_잡고_끝나면_푼다() {
+        // 도는 동안 KeepAliveLockProvider가 5분마다 늘림. 서버가 죽으면 10분 안에 풀림 (전엔 3시간 고정)
+        List<Double> minutesLeft = new ArrayList<>();
+        duringFetch = () -> minutesLeft.add(jdbc.queryForObject(
+                "SELECT EXTRACT(EPOCH FROM lock_until - timezone('utc', now())) / 60 FROM shedlock WHERE name = 'foodSync'",
+                Double.class));
+        pages.put(1, new Page(1, 1, List.of(row("D901-1", "시험밥", "150"))));
+
+        foodSyncService.syncAll();
+
+        assertThat(minutesLeft).singleElement().satisfies(m -> assertThat(m).isBetween(9.0, 10.1));
+        assertThat(jdbc.queryForObject(
+                "SELECT lock_until <= timezone('utc', now()) FROM shedlock WHERE name = 'foodSync'", Boolean.class))
+                .isTrue();   // 끝나면 바로 풂
     }
 
     @Test

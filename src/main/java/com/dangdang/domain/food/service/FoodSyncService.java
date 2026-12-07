@@ -2,12 +2,14 @@ package com.dangdang.domain.food.service;
 
 import com.dangdang.domain.food.infra.FoodListClient;
 import com.dangdang.domain.food.repository.FoodSyncRepository;
+import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.core.ClockProvider;
 import net.javacrumbs.shedlock.core.LockConfiguration;
 import net.javacrumbs.shedlock.core.LockProvider;
 import net.javacrumbs.shedlock.core.SimpleLock;
 import net.javacrumbs.shedlock.provider.jdbctemplate.JdbcTemplateLockProvider;
+import net.javacrumbs.shedlock.support.KeepAliveLockProvider;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -19,6 +21,8 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 // 식약처 식품영양성분DB 전체 목록 -> foods (있으면 고치고 없으면 넣음, 지우지 않음)
@@ -39,7 +43,10 @@ public class FoodSyncService {
     private static final int TRIES = 4;                // 사이에 retryWait × 1, 2, 4 (기본 30초 → 30초·1분·2분, 3분 반까지 버팀)
     private static final int MAX_FAILED_IN_ROW = 5;    // 연속 이만큼 쪽이 실패하면 멈춤
     private static final String LOCK_NAME = "foodSync";
-    private static final Duration LOCK_AT_MOST = Duration.ofHours(3);
+    // 잠금은 10분씩 잡고, 도는 동안 KeepAliveLockProvider가 5분마다 늘림 (#266 코드래빗 리뷰)
+    //   재시도가 길어져 몇 시간이 걸려도 끝날 때까지 잠금이 안 풀려 다른 서버와 안 겹침
+    //   서버가 죽으면(배포로 옛 서버가 내려가는 등) 늘리기도 멈춰서 10분 안에 풀림 (전엔 3시간 고정이라 그동안 다시 못 받음)
+    private static final Duration LOCK_AT_MOST = Duration.ofMinutes(10);
 
     private final FoodListClient client;
     private final FoodSyncRepository repository;
@@ -47,6 +54,7 @@ public class FoodSyncService {
     private final ObjectProvider<FoodEmbeddingFiller> embeddingFiller;
     // 병원 동기화와 같은 shedlock 표를 쓰는 잠금 (알림 스케줄러용 LockProvider 빈은 테스트에서 꺼져 있음)
     private final LockProvider lockProvider;
+    private final ScheduledExecutorService lockKeeper;   // 잠금 늘리기용 스레드 하나
     private final Duration retryWait;          // 테스트는 0초 (src/test/resources/application.properties)
 
     private final AtomicBoolean running = new AtomicBoolean(false);
@@ -59,10 +67,19 @@ public class FoodSyncService {
         this.repository = repository;
         this.clock = clock;
         this.embeddingFiller = embeddingFiller;
-        this.lockProvider = new JdbcTemplateLockProvider(JdbcTemplateLockProvider.Configuration.builder()
-                .withJdbcTemplate(jdbcTemplate)
-                .usingDbTime()
-                .build());
+        this.lockKeeper = Executors.newSingleThreadScheduledExecutor(
+                Thread.ofPlatform().name("food-sync-lock").daemon().factory());
+        this.lockProvider = new KeepAliveLockProvider(
+                new JdbcTemplateLockProvider(JdbcTemplateLockProvider.Configuration.builder()
+                        .withJdbcTemplate(jdbcTemplate)
+                        .usingDbTime()
+                        .build()),
+                lockKeeper);
+    }
+
+    @PreDestroy
+    void stopLockKeeper() {
+        lockKeeper.shutdownNow();
     }
 
     // total = 식약처 전체 줄 수(음식 아닌 것 포함), received = 받은 줄, foods = 그중 음식,
