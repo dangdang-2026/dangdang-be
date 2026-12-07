@@ -12,8 +12,10 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 // 식약처 식품영양성분DB정보 (공공데이터포털 15127578) > 식품 영양성분 조회
 // 응답 칸은 11-30 실제 호출로 확인 (가래떡 D102-053000000-0001이 foods와 값이 같음)
@@ -79,15 +81,22 @@ public class MfdsFoodListClient implements FoodListClient {
         return new Page(root.path("body").path("totalCount").asInt(0), received, rows);
     }
 
-    // 받을 행: 음식(DB_GRP_CM="D") + 원재료 중 "생것"(R1·R2). 가공식품(P)·가공된 원재료는 버림 (#252)
-    //  - 생과일·생채소·생수산물 등 날것만 받아 "생바나나"도 검색되게 함 (가공식품은 양이 수십만이라 제외)
+    // 받을 행: 음식(DB_GRP_CM="D") + 원재료 전부(R1·R2). 가공식품(P)은 버림 (양이 수십만이고 브랜드 상품이라)
+    //  - 원재료는 생것뿐 아니라 삶은것·말린것과 간장·소금·설탕·참기름 같은 조미료까지 (나만의 음식 재료, #261)
+    //  - 예전엔 이름에 "생것"이 든 줄만 받아서(#252) 조미료가 빠지고 "…, 생것, 삶은것"이 섞여 들어왔음
+    //  - 원재료는 식품코드가 R로 시작하는 줄만. 12-07 전체 조회 때 R1인데 코드가 D…이고 이름이 "test"인 줄이 하나 있었음
+    //    (그대로 받으면 원재료로 안 잡혀 음식 검색에 "test"가 나옴)
     private static boolean keep(JsonNode it) {
         String grp = text(it, "DB_GRP_CM");
         if ("D".equals(grp)) {
             return true;
         }
-        String name = text(it, "FOOD_NM_KR");
-        return ("R1".equals(grp) || "R2".equals(grp)) && name != null && name.contains("생것");
+        String code = text(it, "FOOD_CD");
+        return isRaw(grp) && code != null && code.startsWith("R");
+    }
+
+    private static boolean isRaw(String grp) {
+        return "R1".equals(grp) || "R2".equals(grp);
     }
 
     // 코드·이름이 없거나 기원이 1~7이 아니면 null (foods 제약에 걸리니 버림)
@@ -120,11 +129,17 @@ public class MfdsFoodListClient implements FoodListClient {
 
     // 원재료(R1·R2) 이름은 "배, 돌배, 생것"처럼 쉼표로 와서 우리 "_" 체계(종류_재료)로 바꾼다. 음식(D)은 그대로
     // 이렇게 하면 displayName·search_name·단위 로직이 음식과 똑같이 돌고, "생것"이 맨 끝 조각이 돼 랭킹 보정에 쓰임 (#252)
+    // R2(수산물)는 "바지락/데쳐서 말린것"처럼 /로 나눠 와서 /도 조각으로 봄 (12-07 조회: R2만 47줄, R1엔 / 없음)
+    // 조각 안의 띄어쓰기는 둠 ("삶아서 말린것"). 화면 이름에 그대로 나가고, 검색용 이름은 트리거가 띄어쓰기를 뺌
     private static String rawName(String name, String grp) {
-        if (name == null || !("R1".equals(grp) || "R2".equals(grp))) {
+        if (name == null || !isRaw(grp)) {
             return name;
         }
-        return name.replace(", ", "_").replace(",", "_").replace(" ", "");
+        String joined = Arrays.stream(name.split("[,/]"))
+                .map(String::strip)
+                .filter(s -> !s.isEmpty())
+                .collect(Collectors.joining("_"));
+        return joined.isEmpty() ? null : joined;
     }
 
     private static Integer origin(String v) {

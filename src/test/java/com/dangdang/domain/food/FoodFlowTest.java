@@ -193,6 +193,35 @@ class FoodFlowTest {
     }
 
     @Test
+    void 원재료는_이름이_똑같을_때만_앞이고_나머지는_음식_뒤로() throws Exception {
+        // 원재료 전부 받기 (#261): "가자미"로 찾으면 가자미 생것(정확 토큰)은 1순위, 가자미 구운것은 가자미구이·조림 같은 음식 뒤
+        // 구운것은 대표식품명이 검색어와 똑같아(rep_norm = 가자미) 원재료 순서가 없으면 음식보다 앞에 섞였음
+        jdbc.update("INSERT INTO foods(food_code,name,rep_name,category,origin,base_unit,serving_amount,kcal,source_version) VALUES"
+                + "('R110-TEST1','가자미_생것','가자미','어패류',1,'g',100,90,'2026-01-01'),"
+                + "('R110-TEST2','가자미_구운것','가자미','어패류',2,'g',100,140,'2026-01-01')");
+        try {
+            String res = mvc.perform(get("/api/foods").cookie(access).param("q", "가자미").param("size", "100"))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            List<String> codes = com.jayway.jsonpath.JsonPath.read(res, "$.data.items[*].foodCode");
+            assertThat(codes.getFirst()).isEqualTo("R110-TEST1");
+            int grilled = codes.indexOf("R110-TEST2");
+            int lastDish = -1;
+            for (int i = 0; i < codes.size(); i++) {
+                if (codes.get(i).startsWith("D")) lastDish = i;
+            }
+            assertThat(lastDish).as("가자미 음식이 결과에 있음").isPositive();
+            assertThat(grilled).as("구운것은 모든 음식 뒤").isGreaterThan(lastDish);
+            // 보이는 이름은 「종류 (상태)」
+            assertThat((String) com.jayway.jsonpath.JsonPath.read(res, "$.data.items[0].displayName")).isEqualTo("가자미 (생것)");
+            // 원재료는 기원 코드와 상관없이 INGREDIENT — 기원 1(생것)도, 기원 2(구운것, R2 수산물처럼)도 (2면 FRANCHISE로 보였음)
+            assertThat((String) com.jayway.jsonpath.JsonPath.read(res, "$.data.items[0].origin")).isEqualTo("INGREDIENT");
+            assertThat((String) com.jayway.jsonpath.JsonPath.read(res, "$.data.items[" + grilled + "].origin")).isEqualTo("INGREDIENT");
+        } finally {
+            jdbc.update("DELETE FROM foods WHERE food_code IN ('R110-TEST1','R110-TEST2')");
+        }
+    }
+
+    @Test
     void 관련음식은_정확_결과_뒤에_낮은_순위로_섞인다() throws Exception {
         // 파스타 검색 → 파스타 음식(정확)이 먼저, 스파게티(관련)도 아래에 같이 나옴. 병합(정규화)은 아님 — 방식 A (#244 Phase 3)
         String pasta = mvc.perform(get("/api/foods").cookie(access).param("q", "파스타").param("size", "100"))
