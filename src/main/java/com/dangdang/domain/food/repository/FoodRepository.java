@@ -7,6 +7,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.List;
+
 public interface FoodRepository extends JpaRepository<Food, String> {
 
     // 이름 검색. keyword는 띄어쓰기를 뺀 소문자, pattern은 그걸 LIKE용으로 감싼 값 (%·_는 미리 \로 막아 둠)
@@ -54,4 +56,24 @@ public interface FoodRepository extends JpaRepository<Food, String> {
                OR lower(replace(f.rep_name, ' ', '')) LIKE :pattern
             """)
     Page<Food> search(@Param("keyword") String keyword, @Param("pattern") String pattern, Pageable pageable);
+
+    // 오타 검색 (#263). 글자 검색이 0건일 때만 부름 — 검색어와 검색용 이름을 둘 다 자모로 나눠 word_similarity로 비교
+    // 검색어는 동의어 표준형으로 먼저 바꾼 뒤 나눔 (search_jamo도 표준형 search_name을 나눈 값)
+    // <%는 pg_trgm.word_similarity_threshold(기본 0.6) 이상만 걸러 GIN 인덱스(ix_foods_search_jamo_trgm)를 탐
+    //   기준값 0.6과 같아서 이것만으로도 되지만, 설정이 바뀌어도 기준이 안 흔들리게 아래에서 한 번 더 거름
+    // 순서: 유사도 높은 순 → 음식 → 원재료 → 가정식·외식 → 급식 → 프랜차이즈 → 짧은 이름 → 식품코드
+    @Query(nativeQuery = true, value = """
+            WITH q AS MATERIALIZED (SELECT food_jamo(food_normalize(:keyword)) AS j)
+            SELECT f.* FROM foods f, q
+            WHERE q.j <% f.search_jamo
+              AND word_similarity(q.j, f.search_jamo) >= :threshold
+            ORDER BY word_similarity(q.j, f.search_jamo) DESC,
+               CASE WHEN f.food_code LIKE 'R%' THEN 1 ELSE 0 END,
+               CASE WHEN f.origin IN (1, 3, 4) THEN 0
+                    WHEN f.origin IN (5, 6, 7) THEN 1
+                    ELSE 2 END,
+               length(f.name), f.food_code
+            LIMIT :limit
+            """)
+    List<Food> searchTypo(@Param("keyword") String keyword, @Param("threshold") double threshold, @Param("limit") int limit);
 }

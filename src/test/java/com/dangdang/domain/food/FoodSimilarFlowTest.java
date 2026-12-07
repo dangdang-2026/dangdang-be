@@ -24,14 +24,17 @@ import java.util.List;
 import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.never;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-// 비슷한 음식 검색(GET /api/foods/similar) 흐름 테스트 — 글자 검색 0건일 때 쓰는 벡터 fallback (#241)
+// 비슷한 음식 검색(GET /api/foods/similar) 흐름 테스트 — 글자 검색 0건일 때 쓰는 보조 검색: 오타(#263) → 벡터(#241)
 // AI 임베딩 서버는 가짜로 두고, 음식 벡터(name_embedding)만 직접 넣어 거리로 걸러지는지 본다
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -74,6 +77,38 @@ class FoodSimilarFlowTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].foodCode").value("D103-173000000-0001"))   // 쫄면
                 .andExpect(jsonPath("$.data[*].name", everyItem(not("김밥"))));            // 먼 음식은 안 붙음
+    }
+
+    @Test
+    void 오타는_글자가_비슷한_음식으로_찾고_AI는_안_부른다() throws Exception {
+        // 오타 단계 (#263, 자모 유사도 0.6). 글자 검색으로는 0건인 오타들
+        String[][] cases = {
+                {"떡볶기", "떡볶이"},
+                {"김치찌계", "김치찌개"},
+                {"탕수유", "탕수육"},
+                {"순댓국", "순대국"},   // 동의어 사전에서 뺀 표기 → 이제 오타 단계가 찾음
+                {"육계장", "육개장"},
+        };
+        for (String[] c : cases) {
+            mvc.perform(get("/api/foods").cookie(access).param("q", c[0]))
+                    .andExpect(jsonPath("$.data.totalElements").value(0));            // 글자 검색은 0건
+            mvc.perform(get("/api/foods/similar").cookie(access).param("q", c[0]))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data[0].name", startsWith(c[1])));
+        }
+        then(foodEmbeddingClient).should(never()).embed(any());                         // 오타로 찾으면 벡터까지 안 감
+    }
+
+    @Test
+    void 오타로_못_찾으면_벡터로_넘어간다() throws Exception {
+        // "없는음식이름쀍"은 어떤 음식과도 자모 유사도 0.6 미만 → 벡터 단계
+        foodEmbeddingRepository.save("쫄면", unit(0));
+        given(foodEmbeddingClient.embed(List.of("없는음식이름쀍"))).willReturn(List.of(unit(0)));
+
+        mvc.perform(get("/api/foods/similar").cookie(access).param("q", "없는음식이름쀍"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].foodCode").value("D103-173000000-0001"));
+        then(foodEmbeddingClient).should().embed(List.of("없는음식이름쀍"));
     }
 
     @Test
