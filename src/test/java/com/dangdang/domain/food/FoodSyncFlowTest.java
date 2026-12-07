@@ -30,6 +30,7 @@ class FoodSyncFlowTest {
 
     static final Map<Integer, Object> pages = new HashMap<>();
     static final List<Integer> calls = new ArrayList<>();
+    static final Map<Integer, Integer> failuresLeft = new HashMap<>();   // 이 쪽은 n번 실패한 뒤 성공
 
     @TestConfiguration
     static class FakeMfdsList {
@@ -38,6 +39,10 @@ class FoodSyncFlowTest {
         FoodListClient fakeFoodListClient() {
             return (page, size) -> {
                 calls.add(page);
+                if (failuresLeft.getOrDefault(page, 0) > 0) {
+                    failuresLeft.merge(page, -1, Integer::sum);
+                    throw new IllegalStateException("식약처 잠깐 끊김");
+                }
                 Object p = pages.get(page);
                 if (p instanceof RuntimeException e) {
                     throw e;
@@ -54,6 +59,7 @@ class FoodSyncFlowTest {
     void setUp() {
         pages.clear();
         calls.clear();
+        failuresLeft.clear();
         jdbc.update("DELETE FROM foods WHERE food_code LIKE 'D9%'");
     }
 
@@ -196,16 +202,62 @@ class FoodSyncFlowTest {
     }
 
     @Test
-    void 한_쪽이_세_번_실패하면_멈추고_받은_데까지는_남긴다() {
+    void 잠깐_끊겨도_다시_시도해서_받는다() {
+        // 4번째 시도에 성공 (운영에선 30초·1분·2분 쉬고)
+        pages.put(1, new Page(1, 1, List.of(row("D901-1", "시험밥", "150"))));
+        failuresLeft.put(1, 3);
+
+        FoodSyncService.Result result = foodSyncService.syncAll();
+
+        assertThat(result.completed()).isTrue();
+        assertThat(calls).containsExactly(1, 1, 1, 1);
+    }
+
+    @Test
+    void 중간_쪽이_네_번_실패해도_건너뛰고_뒤쪽까지_받는다() {
+        // #266: 2쪽에서 멈추면 뒤쪽(원재료)이 하나도 안 들어옴
         pages.put(1, new Page(1500, 500, List.of(row("D901-1", "시험밥", "150"))));
         pages.put(2, new IllegalStateException("식약처 정상 응답 아님"));
+        pages.put(3, new Page(1500, 500, List.of(row("D901-3", "시험원재료", "50"))));
+
+        FoodSyncService.Result result = foodSyncService.syncAll();
+
+        assertThat(result.completed()).isFalse();   // 2쪽은 끝내 못 받음
+        assertThat(calls).containsExactly(1, 2, 2, 2, 2, 3, 2, 2, 2, 2);   // 끝까지 간 뒤 2쪽만 다시
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM foods WHERE food_code IN ('D901-1', 'D901-3')", Long.class))
+                .isEqualTo(2);
+    }
+
+    @Test
+    void 건너뛴_쪽을_마지막에_받으면_끝까지_받은_것() {
+        pages.put(1, new Page(1500, 500, List.of(row("D901-1", "시험밥", "150"))));
+        pages.put(2, new Page(1500, 500, List.of(row("D901-2", "시험국", "40"))));
+        pages.put(3, new Page(1500, 500, List.of(row("D901-3", "시험원재료", "50"))));
+        failuresLeft.put(2, 4);   // 가는 길엔 4번 다 실패, 마지막에 다시 받을 땐 성공
+
+        FoodSyncService.Result result = foodSyncService.syncAll();
+
+        assertThat(result.completed()).isTrue();
+        assertThat(result.received()).isEqualTo(1500);
+        assertThat(result.foods()).isEqualTo(3);
+        assertThat(calls).containsExactly(1, 2, 2, 2, 2, 3, 2);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM foods WHERE food_code LIKE 'D901-%'", Long.class))
+                .isEqualTo(3);
+    }
+
+    @Test
+    void 연속_다섯_쪽이_실패하면_식약처가_죽은_걸로_보고_멈춘다() {
+        pages.put(1, new Page(5000, 500, List.of(row("D901-1", "시험밥", "150"))));
+        for (int page = 2; page <= 6; page++) {
+            pages.put(page, new IllegalStateException("식약처 정상 응답 아님"));
+        }
 
         FoodSyncService.Result result = foodSyncService.syncAll();
 
         assertThat(result.completed()).isFalse();
-        assertThat(calls).containsExactly(1, 2, 2, 2);
+        assertThat(calls).hasSize(1 + 5 * 4).doesNotContain(7);   // 7쪽부터는 안 부르고, 다시 받기도 안 함
         assertThat(jdbc.queryForObject("SELECT count(*) FROM foods WHERE food_code = 'D901-1'", Long.class))
-                .isEqualTo(1);
+                .isEqualTo(1);   // 받은 데까지는 남김
     }
 
     @Test
