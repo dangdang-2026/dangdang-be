@@ -14,7 +14,8 @@ public record CriteriaVersionResponse(
         Integer fastingTarget,
         Integer postMealTarget,
         String sourceNote,
-        LocalDate effectiveFrom,
+        LocalDate effectiveFrom,             // 적용 시작일 (한국 날짜)
+        Instant effectiveAt,                 // 적용 시작 시각. 오늘 적용이면 등록한 시각(분 단위), 아니면 그날 0시 (#259)
         Instant createdAt) {
 
     // 엔티티 -> 응답
@@ -22,6 +23,6 @@ public record CriteriaVersionResponse(
         return new CriteriaVersionResponse(
                 c.getId(), c.getPostMealMinutes(), c.getMeasureSlots(),
                 c.getFastingTarget(), c.getPostMealTarget(), c.getSourceNote(),
-                c.getEffectiveFrom(), c.getCreatedAt());
+                c.getEffectiveFrom(), c.getEffectiveAt(), c.getCreatedAt());
     }
 }

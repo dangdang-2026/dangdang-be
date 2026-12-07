@@ -129,12 +129,12 @@ class FoodFlowTest {
     @Test
     void 동의어_표기_오타도_표준형과_같은_결과를_준다() throws Exception {
         // food_synonyms 테이블(variant→canonical)로 검색어·저장 이름을 같은 표준형에 맞춰 양방향으로 찾음 (#244)
-        // 동의어(계란/달걀, 오뎅/어묵) + 체계적 표기(돈까스, 순댓국, 자장/짜장) + 흔한 오타(찌게/찌개)
+        // 동의어(계란/달걀, 오뎅/어묵) + 체계적 표기(돈까스, 소세지, 자장/짜장) + 흔한 오타(찌게/찌개)
         String[][] pairs = {
                 {"계란말이", "달걀말이"},
                 {"오뎅", "어묵"},
                 {"돈까스", "돈가스"},
-                {"순댓국", "순대국"},
+                {"소세지", "소시지"},   // 순댓국은 사전에서 빼고 오타 단계(#263)로 찾음 — FoodSimilarFlowTest
                 {"자장", "짜장"},
                 {"김치찌게", "김치찌개"},
         };
@@ -164,7 +164,7 @@ class FoodFlowTest {
         // Phase 2에서 실제 DB와 대조·안전검증한 대표 쌍 (외래어 표기·방언·오타). canonical은 DB 다수형
         String[][] pairs = {
                 {"소세지", "소시지"}, {"케익", "케이크"}, {"쥬스", "주스"}, {"라테", "라떼"},
-                {"육계장", "육개장"}, {"아구", "아귀"}, {"도마도", "토마토"}, {"바게뜨", "바게트"},
+                {"아구", "아귀"}, {"도마도", "토마토"}, {"바게뜨", "바게트"},
                 {"캐러멜", "카라멜"}, {"요구르트", "요거트"}, {"스트로베리", "딸기"},
         };
         for (String[] p : pairs) {
@@ -189,6 +189,35 @@ class FoodFlowTest {
             assertThat((String) com.jayway.jsonpath.JsonPath.read(res, "$.data.items[0].foodCode")).isEqualTo("R121-TEST");
         } finally {
             jdbc.update("DELETE FROM foods WHERE food_code='R121-TEST'");
+        }
+    }
+
+    @Test
+    void 원재료는_이름이_똑같을_때만_앞이고_나머지는_음식_뒤로() throws Exception {
+        // 원재료 전부 받기 (#261): "가자미"로 찾으면 가자미 생것(정확 토큰)은 1순위, 가자미 구운것은 가자미구이·조림 같은 음식 뒤
+        // 구운것은 대표식품명이 검색어와 똑같아(rep_norm = 가자미) 원재료 순서가 없으면 음식보다 앞에 섞였음
+        jdbc.update("INSERT INTO foods(food_code,name,rep_name,category,origin,base_unit,serving_amount,kcal,source_version) VALUES"
+                + "('R110-TEST1','가자미_생것','가자미','어패류',1,'g',100,90,'2026-01-01'),"
+                + "('R110-TEST2','가자미_구운것','가자미','어패류',2,'g',100,140,'2026-01-01')");
+        try {
+            String res = mvc.perform(get("/api/foods").cookie(access).param("q", "가자미").param("size", "100"))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            List<String> codes = com.jayway.jsonpath.JsonPath.read(res, "$.data.items[*].foodCode");
+            assertThat(codes.getFirst()).isEqualTo("R110-TEST1");
+            int grilled = codes.indexOf("R110-TEST2");
+            int lastDish = -1;
+            for (int i = 0; i < codes.size(); i++) {
+                if (codes.get(i).startsWith("D")) lastDish = i;
+            }
+            assertThat(lastDish).as("가자미 음식이 결과에 있음").isPositive();
+            assertThat(grilled).as("구운것은 모든 음식 뒤").isGreaterThan(lastDish);
+            // 보이는 이름은 「종류 (상태)」
+            assertThat((String) com.jayway.jsonpath.JsonPath.read(res, "$.data.items[0].displayName")).isEqualTo("가자미 (생것)");
+            // 원재료는 기원 코드와 상관없이 INGREDIENT — 기원 1(생것)도, 기원 2(구운것, R2 수산물처럼)도 (2면 FRANCHISE로 보였음)
+            assertThat((String) com.jayway.jsonpath.JsonPath.read(res, "$.data.items[0].origin")).isEqualTo("INGREDIENT");
+            assertThat((String) com.jayway.jsonpath.JsonPath.read(res, "$.data.items[" + grilled + "].origin")).isEqualTo("INGREDIENT");
+        } finally {
+            jdbc.update("DELETE FROM foods WHERE food_code IN ('R110-TEST1','R110-TEST2')");
         }
     }
 

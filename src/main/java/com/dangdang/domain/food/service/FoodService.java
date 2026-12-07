@@ -28,12 +28,17 @@ public class FoodService {
     private static final Pattern IGNORED = Pattern.compile("[\\s\\u00A0\\u3000|]");
 
     public FoodPageResponse search(String q, int page, int size) {
-        String keyword = IGNORED.matcher(q).replaceAll("").toLowerCase(Locale.ROOT);
+        String keyword = keyword(q);
         if (keyword.isEmpty()) {
             return FoodPageResponse.from(Page.empty(PageRequest.of(page, size)));
         }
         String pattern = "%" + escapeLike(keyword) + "%";
         return FoodPageResponse.from(foodRepository.search(keyword, pattern, PageRequest.of(page, size)));
+    }
+
+    // 검색어 → 비교용 글자 (띄어쓰기·특수 공백·| 빼고 소문자). 오타 단계(FoodSimilarService)도 같은 규칙
+    static String keyword(String q) {
+        return IGNORED.matcher(q).replaceAll("").toLowerCase(Locale.ROOT);
     }
 
     // 상세. 식품코드는 글자 그대로 찾음 (숫자로 바꾸지 않음)

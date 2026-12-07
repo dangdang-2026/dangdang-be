@@ -272,8 +272,8 @@ class ProductReviewFlowTest extends ShopTestBase {
     private long review(long userId, long productId, int value, Integer target, int minutes, Instant at) {
         long criteria = jdbc.queryForObject("""
                 INSERT INTO criteria_versions (user_id, post_meal_minutes, measure_slots, fasting_target, post_meal_target,
-                                               effective_from, created_at, auto_empty)
-                VALUES (?, ?, '[]'::jsonb, 95, ?, '2026-01-01', now(), false) RETURNING id""", Long.class, userId, minutes, target);
+                                               effective_from, effective_at, created_at, auto_empty)
+                VALUES (?, ?, '[]'::jsonb, 95, ?, '2026-01-01', '2026-01-01T00:00:00+09:00', now(), false) RETURNING id""", Long.class, userId, minutes, target);
         long meal = meal(userId, "SNACK", at.minus(Duration.ofMinutes(minutes)));
         item(meal, null, productId, "상품");
         jdbc.update("""
@@ -287,8 +287,8 @@ class ProductReviewFlowTest extends ShopTestBase {
     private long criteria(long userId, int target, int minutes) {
         return jdbc.queryForObject("""
                 INSERT INTO criteria_versions (user_id, post_meal_minutes, measure_slots, fasting_target, post_meal_target,
-                                               effective_from, created_at, auto_empty)
-                VALUES (?, ?, '[]'::jsonb, 95, ?, '2026-01-01', now(), false) RETURNING id""", Long.class, userId, minutes, target);
+                                               effective_from, effective_at, created_at, auto_empty)
+                VALUES (?, ?, '[]'::jsonb, 95, ?, '2026-01-01', '2026-01-01T00:00:00+09:00', now(), false) RETURNING id""", Long.class, userId, minutes, target);
     }
 
     private void reading(long userId, long mealId, int value, Instant at) {

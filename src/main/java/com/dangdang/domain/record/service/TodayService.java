@@ -68,7 +68,7 @@ public class TodayService {
     }
 
     // 지금 병원 기준. 한 번도 안 적었으면 null
-    // 기준 없이 혈당을 저장하면 빈 기준 줄이 자동으로 생기는데(CriteriaService.onDateOrEmpty),
+    // 기준 없이 혈당을 저장하면 빈 기준 줄이 자동으로 생기는데(CriteriaService.atOrEmpty),
     // 그건 사용자가 적은 기준이 아니라서 "기준 없음"(null)으로 봄 → 화면이 "병원 목표를 적어 주세요"를 띄울 수 있게
     private CriteriaVersionResponse currentCriteria(Long userId) {
         CriteriaVersionResponse c = criteriaService.current(userId);

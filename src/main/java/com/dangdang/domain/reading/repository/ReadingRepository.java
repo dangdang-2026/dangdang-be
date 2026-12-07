@@ -178,20 +178,22 @@ public interface ReadingRepository extends JpaRepository<Reading, Long> {
             """)
     int relinkCriteria(Long userId, CriteriaVersion criteria, Instant from, Instant to);
 
-    // 지난 날짜 기준 (C-09): 다음 기준 시작일(nextFrom)에 잰 기록 중 그 기준을 적기 전이라 앞 기준을 가리키는 것을 새 기준으로
-    // 앞 기준 = 적용일이 nextFrom보다 이른 기준, 또는 그날 서버가 만든 빈 기준. 다음 기준을 가리키는 기록은 그대로
+    // 지난 날짜 기준 (C-09): 다음 기준 적용 시각(nextAt) ~ 그날 끝에 잰 기록 중 앞 기준을 가리키는 것을 새 기준으로
+    // 시각으로 적용된 기준이면 그 앞 기록은 relinkCriteria가 이미 옮김. 이건 시각이 그날 0시로 채워진 옛 기준(#259 전)용:
+    // 그 기준을 적기 전에 그날 잰 기록이 앞 기준을 가리키고 있음
+    // 앞 기준 = 적용 시각이 nextAt보다 이른 기준, 또는 그날 서버가 만든 빈 기준. 다음 기준을 가리키는 기록은 그대로
     // relinkCriteria처럼 지운 기록도 포함하고 row_version만 올림
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
             update Reading r set r.criteriaVersion = :criteria, r.rowVersion = r.rowVersion + 1
             where r.user.id = :userId
-              and r.measuredAt >= :from
+              and r.measuredAt >= :nextAt
               and r.measuredAt < :to
               and r.criteriaVersion.id in (
                   select c.id from CriteriaVersion c
                   where c.user.id = :userId
                     and c <> :criteria
-                    and (c.effectiveFrom < :nextFrom or (c.autoEmpty = true and c.effectiveFrom = :nextFrom)))
+                    and (c.effectiveAt < :nextAt or (c.autoEmpty = true and c.effectiveFrom = :nextFrom)))
             """)
-    int relinkStaleOnDay(Long userId, CriteriaVersion criteria, LocalDate nextFrom, Instant from, Instant to);
+    int relinkStaleOnDay(Long userId, CriteriaVersion criteria, Instant nextAt, LocalDate nextFrom, Instant to);
 }

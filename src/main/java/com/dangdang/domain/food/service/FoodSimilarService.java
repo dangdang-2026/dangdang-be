@@ -17,7 +17,7 @@ import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-// 사진 분석 후보가 글자 검색으로 0건일 때만 부른다. 이름 뜻이 가까운 식약처 음식
+// 글자 검색이 0건일 때만 부른다 (사진 분석 후보, GET /api/foods/similar). 오타로 비슷한 음식 → 없으면 이름 뜻이 가까운 식약처 음식
 // AI 서버가 안 되면 빈 목록 (임베딩 때문에 사진 분석 전체가 실패하지 않게)
 @Slf4j
 @Service
@@ -36,9 +36,22 @@ public class FoodSimilarService {
     private final FoodEmbeddingRepository embeddingRepository;
     private final FoodRepository foodRepository;
 
+    // 오타 단계 기준 (#263, 자모 word_similarity). 12-07 측정: 오타 43개 중 1순위 40개 맞음, 틀림 1개
+    //   0.5는 오타를 2개 더 잡지만 음식 아닌 말(선풍기 → 깐풍기 등)에도 2개 더 붙어서 0.6
+    static final double TYPO_THRESHOLD = 0.6;
+
+    // 1) 오타 (pg_trgm, 자모) → 2) 0건이면 이름 뜻이 가까운 음식 (벡터). 동의어 사전은 그 앞의 글자 검색에서 이미 씀
+    //    오타로 찾으면 AI 임베딩을 안 부름 (왕복 비용·AI 서버 장애와 상관없이 나옴)
     public List<FoodResponse> similar(String name, int limit) {
         if (name == null || name.isBlank()) {
             return List.of();
+        }
+        String keyword = FoodService.keyword(name);
+        if (!keyword.isEmpty()) {
+            List<Food> typo = foodRepository.searchTypo(keyword, TYPO_THRESHOLD, limit);
+            if (!typo.isEmpty()) {
+                return typo.stream().map(FoodResponse::from).toList();
+            }
         }
         List<float[]> vectors;
         try {

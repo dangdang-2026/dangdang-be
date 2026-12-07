@@ -51,7 +51,8 @@ class DailyReminderFlowTest extends ReminderTestBase {
     }
 
     private void criteria(Long userId, String slotsJson) {
-        jdbc.update("INSERT INTO criteria_versions (user_id, measure_slots, effective_from) VALUES (?, ?::jsonb, ?)",
+        jdbc.update("INSERT INTO criteria_versions (user_id, measure_slots, effective_from, effective_at)"
+                + " VALUES (?, ?::jsonb, ?, TIMESTAMPTZ '2026-11-01T00:00:00+09:00')",
                 userId, slotsJson, LocalDate.of(2026, 11, 1));
     }
 

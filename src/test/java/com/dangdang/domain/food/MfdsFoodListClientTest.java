@@ -56,21 +56,26 @@ class MfdsFoodListClientTest {
     }
 
     @Test
-    void 원재료_생것은_받아_이름을_언더스코어로_바꾸고_가공식품은_버린다() {
-        // 음식(D) + 원재료 생것(R1·R2)만. 가공식품(P)·가공된 원재료(R1 과자)는 버림 (#252)
+    void 원재료는_전부_받아_이름을_언더스코어로_바꾸고_가공식품은_버린다() {
+        // 음식(D) + 원재료 전부(R1·R2). 생것이 아닌 조미료(간장)·상태(삶은것)도 받고, 가공식품(P)만 버림 (#261)
         FoodListClient.Page page = parse("""
-                {"header":{"resultCode":"00"},"body":{"totalCount":4,"items":[
+                {"header":{"resultCode":"00"},"body":{"totalCount":7,"items":[
                   {"FOOD_CD":"R121-1","FOOD_NM_KR":"바나나, 생것","DB_GRP_CM":"R1","FOOD_OR_CD":"1",
                    "FOOD_CAT1_NM":"과일류","FOOD_REF_NM":"바나나","SERVING_SIZE":"100g","AMT_NUM1":"80.000"},
                   {"FOOD_CD":"R221-1","FOOD_NM_KR":"명태, 알, 생것","DB_GRP_CM":"R2","FOOD_OR_CD":"2",
                    "FOOD_CAT1_NM":"어패류","FOOD_REF_NM":"명태","SERVING_SIZE":"100g"},
-                  {"FOOD_CD":"R121-2","FOOD_NM_KR":"과자, 쿠키","DB_GRP_CM":"R1","FOOD_OR_CD":"1"},
+                  {"FOOD_CD":"R118-1","FOOD_NM_KR":"간장, 재래","DB_GRP_CM":"R1","FOOD_OR_CD":"1",
+                   "FOOD_CAT1_NM":"조미료류","SERVING_SIZE":"100g","AMT_NUM1":"34.00"},
+                  {"FOOD_CD":"R102-1","FOOD_NM_KR":"부지깽이, 삶아서 말린것","DB_GRP_CM":"R1","FOOD_OR_CD":"1"},
+                  {"FOOD_CD":"R211-1","FOOD_NM_KR":"바지락/데쳐서 말린것","DB_GRP_CM":"R2","FOOD_OR_CD":"2"},
+                  {"FOOD_CD":"D117-707000000-0001","FOOD_NM_KR":"test","DB_GRP_CM":"R1","FOOD_OR_CD":"1"},
                   {"FOOD_CD":"P101-1","FOOD_NM_KR":"가공식품","DB_GRP_CM":"P","FOOD_OR_CD":"1"}
                  ]}}
                 """);
 
+        // 쉼표·/ → _ (조각 안 띄어쓰기는 둠), 코드가 R이 아닌 원재료 줄(12-07 실제로 있던 "test")과 가공식품은 제외
         assertThat(page.rows()).extracting(FoodListClient.Row::name)
-                .containsExactly("바나나_생것", "명태_알_생것");   // 쉼표 → _, 가공식품·가공원재료 제외
+                .containsExactly("바나나_생것", "명태_알_생것", "간장_재래", "부지깽이_삶아서 말린것", "바지락_데쳐서 말린것");
         assertThat(page.rows().getFirst().repName()).isEqualTo("바나나");
         assertThat(page.rows().getFirst().origin()).isEqualTo(1);
     }
