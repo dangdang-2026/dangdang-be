@@ -91,6 +91,11 @@ public class FoodSyncService {
         return true;
     }
 
+    // 이 서버에서 받는 중인지 (운영자 상태)
+    public boolean isRunning() {
+        return running.get();
+    }
+
     // 지금 스레드에서 끝까지 (테스트). 이미 도는 중이면 건너뜀
     public Result syncAll() {
         if (!running.compareAndSet(false, true)) {
