@@ -49,9 +49,10 @@ public class FoodController {
                     **Parameters** q(필수, 1~100자, 식품명·대표식품명 부분 검색, 띄어쓰기 무시, "볶음밥_김치"처럼 순서가 바뀐 이름도 "김치볶음밥"으로 찾음), page(기본 0, 0~10000), size(기본 20, 1~100)
                     **Returns** items[]{foodCode, name, displayName, origin, maker, servingG, servingUnit(g·ml), kcal, carbG, proteinG, fatG, sugarG, sourceVersion, isStaple(주식 여부: 밥류·면·죽, 빵 중 피자·버거·식빵·샌드위치 등), unitLabel(1인분을 부르는 말: 공기·그릇·접시·잔·줄·개, 맞는 말이 없으면 인분)}·page·size·totalElements·hasNext.
                     name은 식약처 원래 이름(볶음밥_김치), displayName은 화면용 이름(김치 볶음밥). 화면에는 displayName을 씀.
-                    origin(HOME 가정식 · RESTAURANT 외식 · MEAL_SERVICE 급식 · FRANCHISE 프랜차이즈)은 같은 이름이 여러 줄일 때 구분용, maker는 프랜차이즈 업체명(나머지 null).
+                    원재료(foodCode가 R로 시작: 생과일·채소·고기·생선, 간장·소금·설탕·참기름 같은 조미료)도 같이 나옴. displayName은 「종류 (세부, 상태)」(바나나 (생것), 간장 (재래)), origin=INGREDIENT, isStaple=false, unitLabel=인분.
+                    origin(HOME 가정식 · RESTAURANT 외식 · MEAL_SERVICE 급식 · FRANCHISE 프랜차이즈 · INGREDIENT 원재료)은 같은 이름이 여러 줄일 때 구분용, maker는 프랜차이즈 업체명(나머지 null).
                     영양값은 1인분 기준(소수 첫째 자리). servingG가 null이면 1인분 양을 몰라서 영양값은 100g(ml)당. 모르는 영양값은 null(0과 다름).
-                    순서: 이름이 똑같은 음식 → 가정식·외식 → 급식 → 프랜차이즈 → 이름순. 결과가 없으면 items=[].
+                    순서: 이름이 똑같은 음식 → 음식 → 원재료 → 가정식·외식 → 급식 → 프랜차이즈 → 이름순 (바나나는 바나나 (생것)이 1순위, 감자 삶은것·말린것은 감자 음식 뒤). 결과가 없으면 items=[].
                     q가 비었거나 100자를 넘거나 page·size가 범위 밖이면 GLOBAL_40001
                     """)
     @GetMapping

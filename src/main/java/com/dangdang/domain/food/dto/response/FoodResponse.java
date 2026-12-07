@@ -14,7 +14,7 @@ public record FoodResponse(
         String foodCode,
         String name,                // 식약처 원래 이름 (볶음밥_김치). 매핑·AI 연결용
         String displayName,         // 화면에 보여 줄 이름 (김치 볶음밥)
-        FoodOrigin origin,          // 어디 기준 값인지 (HOME 가정식 / RESTAURANT 외식 / MEAL_SERVICE 급식 / FRANCHISE 프랜차이즈). 같은 이름이 여러 줄일 때 구분용
+        FoodOrigin origin,          // 어디 기준 값인지 (HOME 가정식 / RESTAURANT 외식 / MEAL_SERVICE 급식 / FRANCHISE 프랜차이즈 / INGREDIENT 원재료). 같은 이름이 여러 줄일 때 구분용
         String maker,               // 업체명 (프랜차이즈만, 나머지 null)
         BigDecimal servingG,        // 1인분 양. 이름은 명세대로 servingG지만 단위는 servingUnit을 봐야 함
         String servingUnit,         // g / ml
@@ -35,7 +35,7 @@ public record FoodResponse(
                 f.getFoodCode(),
                 f.getName(),
                 f.displayName(),
-                FoodOrigin.fromCode(f.getOrigin()),
+                FoodOrigin.of(f.isRawIngredient(), f.getOrigin()),
                 f.getMaker(),
                 serving,
                 f.getBaseUnit(),

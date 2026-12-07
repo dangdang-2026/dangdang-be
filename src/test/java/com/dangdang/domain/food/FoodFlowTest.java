@@ -213,6 +213,8 @@ class FoodFlowTest {
             assertThat(grilled).as("구운것은 모든 음식 뒤").isGreaterThan(lastDish);
             // 보이는 이름은 「종류 (상태)」
             assertThat((String) com.jayway.jsonpath.JsonPath.read(res, "$.data.items[0].displayName")).isEqualTo("가자미 (생것)");
+            // 원재료는 기원 코드와 상관없이 INGREDIENT (R2 수산물은 기원 2로 와서 FRANCHISE로 보였음)
+            assertThat((String) com.jayway.jsonpath.JsonPath.read(res, "$.data.items[0].origin")).isEqualTo("INGREDIENT");
         } finally {
             jdbc.update("DELETE FROM foods WHERE food_code IN ('R110-TEST1','R110-TEST2')");
         }

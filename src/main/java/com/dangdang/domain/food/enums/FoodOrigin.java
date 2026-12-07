@@ -6,7 +6,13 @@ public enum FoodOrigin {
     HOME,          // 1 가정식
     RESTAURANT,    // 3 외식(분석) · 4 외식(재료량 기반 산출)
     MEAL_SERVICE,  // 5 초등학교 · 6 중고등학교 · 7 산업체 급식
-    FRANCHISE;     // 2 외식(프랜차이즈 등 업체 제공)
+    FRANCHISE,     // 2 외식(프랜차이즈 등 업체 제공)
+    INGREDIENT;    // 원재료 (식품코드 R…, #261). 원재료의 기원 코드(1·2)는 음식과 뜻이 달라 코드로 나누지 않음 — R2 수산물이 2로 와서 프랜차이즈로 보였음
+
+    // 응답에 쓰는 값. 원재료면 기원 코드와 상관없이 INGREDIENT
+    public static FoodOrigin of(boolean rawIngredient, short code) {
+        return rawIngredient ? INGREDIENT : fromCode(code);
+    }
 
     public static FoodOrigin fromCode(short code) {
         return switch (code) {
