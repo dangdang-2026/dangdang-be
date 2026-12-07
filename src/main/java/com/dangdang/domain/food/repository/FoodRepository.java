@@ -76,4 +76,8 @@ public interface FoodRepository extends JpaRepository<Food, String> {
             LIMIT :limit
             """)
     List<Food> searchTypo(@Param("keyword") String keyword, @Param("threshold") double threshold, @Param("limit") int limit);
+
+    // 원재료 수 (식품코드가 R로 시작, #266 운영자 상태)
+    @Query(nativeQuery = true, value = "SELECT count(*) FROM foods WHERE food_code LIKE 'R%'")
+    long countRawIngredients();
 }
