@@ -97,12 +97,14 @@ public class FoodImageService {
 
         // 같은 이름은 한 번만 검색 (한상이면 음식 6개 × 후보 3개라 겹치는 이름이 많음)
         Map<String, List<FoodResponse>> searched = new HashMap<>();
-        List<FoodImageAnalysisResponse.Item> items = aiItems.stream().map(i -> toItem(i, searched)).toList();
+        // 음식이 2개 이상일 때만 AI가 그릇을 잘라 분류함. 1개면 위치(box)가 있어도 후보는 사진 전체 분류 (dangdang-ai router.analyze, #270)
+        boolean cropped = aiItems.size() >= 2;
+        List<FoodImageAnalysisResponse.Item> items = aiItems.stream().map(i -> toItem(i, cropped, searched)).toList();
         FoodImageAnalysisResponse response = FoodImageAnalysisResponse.of(items);
         // 음식마다 확신이 다 낮아도 사진 전체 후보 1등이 기준 이상이면 예전 칸(fallback·candidates)은 그걸로 채움
         // (잘라 낸 그릇보다 사진 전체 분류가 더 잘 맞는 편 — dangdang-ai #40. items는 음식마다 판단 그대로)
         if (response.fallback() && result != null) {
-            FoodImageAnalysisResponse.Item whole = toItem(new FoodImageClient.Item(null, result.candidates()), searched);
+            FoodImageAnalysisResponse.Item whole = toItem(new FoodImageClient.Item(null, result.candidates()), false, searched);
             if (!whole.fallback()) {
                 response = new FoodImageAnalysisResponse(false, whole.candidates(), items);
             }
@@ -117,11 +119,14 @@ public class FoodImageService {
 
     // 사진 속 음식 하나 → 후보를 정리하고, 1등 확신도가 낮으면 이 음식만 「이름으로 적기」
     // AI 이름(AI Hub)으로 음식 검색을 그대로 씀 → 이름이 똑같은 음식이 맨 앞, 그다음 가정식·외식 순
-    private FoodImageAnalysisResponse.Item toItem(FoodImageClient.Item aiItem, Map<String, List<FoodResponse>> searched) {
+    // cropped = AI가 이 음식을 잘라서 분류했는지 (음식이 2개 이상)
+    private FoodImageAnalysisResponse.Item toItem(FoodImageClient.Item aiItem, boolean cropped,
+                                                  Map<String, List<FoodResponse>> searched) {
         FoodImageAnalysisResponse.Box box = cleanBox(aiItem.box());
         List<FoodImageClient.Candidate> candidates = cleanUp(aiItem.candidates());
-        // 잘린 그릇(box != null)은 통째 사진보다 확신도가 낮게 나와서 더 낮은 기준으로 본다 (#247)
-        double minConfidence = box != null ? MIN_CONFIDENCE_CROP : MIN_CONFIDENCE;
+        // 잘린 그릇은 통째 사진보다 확신도가 낮게 나와서 더 낮은 기준으로 본다 (#247)
+        // 위치(box) 유무로 고르지 않음 — AI는 그릇이 1개면 위치를 붙이지만 후보는 사진 전체 분류라 통째 기준(0.7) (#270)
+        double minConfidence = cropped ? MIN_CONFIDENCE_CROP : MIN_CONFIDENCE;
         if (candidates.isEmpty() || candidates.get(0).confidence() < minConfidence) {
             return FoodImageAnalysisResponse.Item.of(box, true, List.of());
         }
