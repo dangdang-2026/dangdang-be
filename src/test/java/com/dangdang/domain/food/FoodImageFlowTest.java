@@ -365,6 +365,24 @@ class FoodImageFlowTest {
     }
 
     @Test
+    void 그릇이_하나면_위치가_있어도_통째_사진_기준으로_본다() throws Exception {
+        // dangdang-ai는 그릇이 1개면 위치를 붙이지만 후보는 잘라서가 아니라 사진 전체로 분류함 → 통째 기준 0.7 (#270)
+        List<Candidate> whole = List.of(new Candidate("김밥", 0.55), new Candidate("비빔밥", 0.2));
+        given(foodImageClient.candidates(any(), any(), any())).willReturn(new FoodImageClient.Result(whole,
+                List.of(new FoodImageClient.Item(new FoodImageClient.Box(0.2, 0.3, 0.5, 0.4), whole))));
+
+        analyze(PHOTO)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.fallback").value(true))
+                .andExpect(jsonPath("$.data.candidates", hasSize(0)))
+                .andExpect(jsonPath("$.data.items", hasSize(1)))
+                .andExpect(jsonPath("$.data.items[0].fallback").value(true))     // 0.55 < 0.7 → 「이름으로 적기」
+                .andExpect(jsonPath("$.data.items[0].candidates", hasSize(0)))
+                .andExpect(jsonPath("$.data.items[0].box.x").value(0.2))         // 위치는 그대로
+                .andExpect(jsonPath("$.data.items[0].point.x").value(0.45));
+    }
+
+    @Test
     void 위치가_틀리면_위치만_빼고_음식은_6개까지() throws Exception {
         List<FoodImageClient.Item> many = new java.util.ArrayList<>();
         many.add(new FoodImageClient.Item(new FoodImageClient.Box(0.8, 0.1, 0.5, 0.2), List.of(new Candidate("김밥", 0.9))));   // 오른쪽으로 넘침
